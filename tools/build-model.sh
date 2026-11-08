@@ -38,3 +38,26 @@ echo "Resources/Ani.usdz ready"
 
 # The bones the springs move (tools/pmx.py rig).
 python3 -I "$ROOT/tools/pmx.py" rig "$SRC/Ani.pmx" "$CLOTHES/Ani.pmx" > "$ROOT/Resources/rig.json"
+
+# Material parameters and sphere maps for the toon shader (App/Toon.swift).
+python3 -I - "$SRC/Ani.pmx" "$CLOTHES/Ani.pmx" "$ROOT/Resources" <<'PY'
+import json, os, shutil, subprocess, sys
+body, clothes, res = sys.argv[1:4]
+out = {}
+for pmx in (body, clothes):
+    root = os.path.dirname(pmx)
+    mats = json.loads(subprocess.check_output(['python3', '-I', os.path.join(os.path.dirname(res), 'tools/pmx.py'), 'materials', pmx]))
+    for m in mats:
+        key = ''.join(c if c.isalnum() or c == '_' else '_' for c in m['name'])
+        sphere = m['sphere']
+        if sphere and os.path.exists(os.path.join(root, sphere)) and not sphere.endswith('.bmp'):
+            os.makedirs(os.path.join(res, 'Spheres'), exist_ok=True)
+            shutil.copy(os.path.join(root, sphere), os.path.join(res, 'Spheres', os.path.basename(sphere)))
+            sphere = os.path.basename(sphere)
+        else:
+            sphere = None
+        out.setdefault(key, {'sphere': sphere, 'sphereMode': m['sphereMode'] if sphere else 0,
+                             'diffuse': m['diffuse'], 'ambient': m['ambient']})
+json.dump(out, open(os.path.join(res, 'materials.json'), 'w'), ensure_ascii=False, indent=1)
+print('materials.json:', len(out), 'materials,', sorted(os.listdir(os.path.join(res, 'Spheres'))))
+PY

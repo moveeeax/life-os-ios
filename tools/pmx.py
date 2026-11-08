@@ -57,13 +57,27 @@ def read(path):
     r.skip(r.take('i') * vsize)
     textures = [text().replace('\\', '/') for _ in range(r.take('i'))]
 
+    materials = []
     for _ in range(r.take('i')):
-        text(); text()
-        r.skip(16 + 12 + 4 + 12 + 1 + 16 + 4)
-        tex(); tex(); r.skip(1)
+        name = text(); text()
+        diffuse = list(r.take('4f'))
+        r.skip(12 + 4)
+        ambient = list(r.take('3f'))
+        flags = r.take('B')
+        r.skip(16 + 4)
+        texture, sphere, sphere_mode = tex(), tex(), r.take('B')
         shared = r.take('B')
-        r.skip(1) if shared else tex()
+        toon = r.take('B') if shared else tex()
         text(); r.skip(4)
+        # Sphere modes: 0 none, 1 multiply, 2 add, 3 sub-texture.
+        materials.append({
+            'name': name, 'diffuse': diffuse, 'ambient': ambient,
+            'texture': textures[texture] if 0 <= texture < len(textures) else None,
+            'sphere': textures[sphere] if 0 <= sphere < len(textures) and sphere_mode in (1, 2) else None,
+            'sphereMode': sphere_mode,
+            'toon': ('shared', toon) if shared else (textures[toon] if 0 <= toon < len(textures) else None),
+            'doubleSided': bool(flags & 1),
+        })
 
     bones = []
     for _ in range(r.take('i')):
@@ -109,18 +123,20 @@ def read(path):
             physical.append(bones[b]['name'])
     for b in bones:
         b['physical'] = b['name'] in physical
-    return model, textures, bones
+    return model, textures, bones, materials
 
 
 if __name__ == '__main__':
     what, path = sys.argv[1:3]
-    model, textures, bones = read(path)
+    model, textures, bones, materials = read(path)
     if what == 'rig':
         moving = {i for i, b in enumerate(bones) if b['physical']}
         for lender in sys.argv[3:]:
             moving |= {i for i, b in enumerate(read(lender)[2]) if b['physical']}
         json.dump({'physical': [bones[i]['name'] for i in sorted(moving)]}, sys.stdout,
                   ensure_ascii=False)
+    elif what == 'materials':
+        json.dump(materials, sys.stdout, ensure_ascii=False)
     elif what == 'textures':
         print('model:', model, file=sys.stderr)
         print('\n'.join(textures))

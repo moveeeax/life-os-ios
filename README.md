@@ -24,8 +24,10 @@ and the dress (`clothes/Ani.pmx`) and converts them through Blender to USDZ.
 - The body keeps its 676-joint skeleton and 71 morphs as USD blend shapes.
 - The dress is outfit p1 plus the shared items, skinned to the body skeleton,
   the same split as `engine.ts` on the site.
-- Materials are rebuilt as plain PBR with the base texture; the toon look is not
-  ported yet.
+- Materials are rebuilt as plain PBR with the base texture for the USD; in the
+  app `App/Toon.swift` swaps them for a toon surface shader (`App/Toon.metal`).
+- Lace made for the first model is fitted to the v2 skin at conversion
+  (`hug_lace`, the site's hugLace).
 
 ## Clips
 
@@ -49,3 +51,14 @@ turn swings the hair and the drape.
 
 A drag turns her as on the site: 0.012 rad a point with inertia, back to face
 the screen 2.5 s after the last touch. The chest jiggle is not ported.
+
+## Toon look
+
+`App/Toon.metal` is an unlit surface shader: the texture's colour, a soft
+two-tone shadow from the site's key light (warmer on skin), a thin cool rim from
+its back light, and the PMX sphere map by the view-space normal (multiplied on
+skin, added on eyes and cloth). The PMX toon ramp of the skin (`toon_skin.bmp`)
+and the hair's sphere (`sphere_hair.bmp`) are not in the bucket, so the shadow
+is drawn by the shader. An added sphere is kept at 45% on cloth: at full
+strength the satin read as latex. Building the shader needs Xcode's Metal
+toolchain (`xcodebuild -downloadComponent MetalToolchain`).

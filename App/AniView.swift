@@ -32,6 +32,7 @@ struct AniView: View {
                 }
                 content.add(ani)
                 Self.doubleSide(in: ani)
+                Toon.apply(to: ani)
 
                 guard let blink = Blink(in: ani) else {
                     status = "No blink morph (まばたき) on the mesh"

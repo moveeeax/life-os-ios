@@ -5,3 +5,5 @@ DerivedData/
 .DS_Store
 Resources/Clips/
 Resources/rig.json
+Resources/materials.json
+Resources/Spheres/
