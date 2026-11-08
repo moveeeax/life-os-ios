@@ -35,3 +35,6 @@ usdzip Ani.usdz Ani.usdc textures/*
 usdchecker --arkit Ani.usdz
 cp Ani.usdz "$ROOT/Resources/Ani.usdz"
 echo "Resources/Ani.usdz ready"
+
+# The bones the springs move (tools/pmx.py rig).
+python3 -I "$ROOT/tools/pmx.py" rig "$SRC/Ani.pmx" "$CLOTHES/Ani.pmx" > "$ROOT/Resources/rig.json"

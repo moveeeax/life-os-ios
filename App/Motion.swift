@@ -74,43 +74,43 @@ final class Rig {
     // Leg bones whose turn the skinned D bones copy (engine.ts: LEG).
     private static let legs = ["左足", "右足", "左ひざ", "右ひざ", "左足首", "右足首"]
 
-    private struct Part {
-        let model: ModelEntity
-        let names: [String]
-        let parents: [Int?]
-        let rest: [Transform]
-        let restWorld: [simd_quatf]
-    }
+    static func toSkeleton(_ v: SIMD3<Float>) -> SIMD3<Float> { frame.act(v) }
+    static func toSite(_ v: SIMD3<Float>) -> SIMD3<Float> { frame.inverse.act(v) }
 
-    private var parts: [Part] = []
+    let model: ModelEntity
+    /// Joint names without their paths, their parents and their rest transforms.
+    let names: [String]
+    let parents: [Int?]
+    let rest: [Transform]
+    let index: [String: Int]
+    private let restWorld: [simd_quatf]
 
     init?(in root: Entity) {
-        for model in Self.models(in: root) where !model.jointNames.isEmpty {
-            let paths = model.jointNames
-            let index = Dictionary(paths.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
-            let parents: [Int?] = paths.map { path in
-                guard let cut = path.lastIndex(of: "/") else { return nil }
-                return index[String(path[..<cut])]
-            }
-            let rest = model.jointTransforms
-            var world = [simd_quatf?](repeating: nil, count: paths.count)
-            func restWorld(_ i: Int) -> simd_quatf {
-                if let q = world[i] { return q }
-                let q = (parents[i].map(restWorld) ?? Self.identity) * rest[i].rotation
-                world[i] = q
-                return q
-            }
-            parts.append(Part(
-                model: model,
-                names: paths.map { String($0.split(separator: "/").last ?? "") },
-                parents: parents,
-                rest: rest,
-                restWorld: paths.indices.map(restWorld)))
+        guard let model = Self.models(in: root).first(where: { !$0.jointNames.isEmpty }) else { return nil }
+        let paths = model.jointNames
+        let byPath = Dictionary(paths.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+        let parents: [Int?] = paths.map { path in
+            guard let cut = path.lastIndex(of: "/") else { return nil }
+            return byPath[String(path[..<cut])]
         }
-        if parts.isEmpty { return nil }
+        let rest = model.jointTransforms
+        var world = [simd_quatf?](repeating: nil, count: paths.count)
+        func restWorld(_ i: Int) -> simd_quatf {
+            if let q = world[i] { return q }
+            let q = (parents[i].map(restWorld) ?? Self.identity) * rest[i].rotation
+            world[i] = q
+            return q
+        }
+        self.model = model
+        self.names = paths.map { String($0.split(separator: "/").last ?? "") }
+        self.parents = parents
+        self.rest = rest
+        self.index = Dictionary(names.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+        self.restWorld = paths.indices.map(restWorld)
     }
 
-    func apply(_ pose: Pose) {
+    /// The joints' local transforms for a site pose.
+    func locals(for pose: Pose) -> [Transform] {
         var local = pose.rotations
         // 腰キャンセル: the legs keep their own turn whatever the waist does.
         if let waist = local["腰"] {
@@ -128,20 +128,18 @@ final class Rig {
             }
         }
 
-        for part in parts {
-            var transforms = part.rest
-            for i in transforms.indices {
-                let parentRest = part.parents[i].map { part.restWorld[$0] } ?? Self.identity
-                if let q = local[part.names[i]] {
-                    let turn = Self.frame * q * Self.frame.inverse
-                    transforms[i].rotation = parentRest.inverse * turn * part.restWorld[i]
-                }
-                if part.names[i] == "センター" {
-                    transforms[i].translation += parentRest.inverse.act(Self.frame.act(pose.offset * Self.scale))
-                }
+        var transforms = rest
+        for i in transforms.indices {
+            let parentRest = parents[i].map { restWorld[$0] } ?? Self.identity
+            if let q = local[names[i]] {
+                let turn = Self.frame * q * Self.frame.inverse
+                transforms[i].rotation = parentRest.inverse * turn * restWorld[i]
             }
-            part.model.jointTransforms = transforms
+            if names[i] == "センター" {
+                transforms[i].translation += parentRest.inverse.act(Self.toSkeleton(pose.offset * Self.scale))
+            }
         }
+        return transforms
     }
 
     static func models(in entity: Entity) -> [ModelEntity] {
@@ -152,18 +150,22 @@ final class Rig {
     }
 }
 
-/// Plays clips one after another with a short blend between them.
+/// Plays clips one after another with a short blend between them, then lets
+/// the springs move hair and cloth on the finished pose.
 @MainActor
 final class Player {
     private let rig: Rig
+    private let springs: Springs?
     private var clip: Clip
     private var time: Double = 0
+    private var clock: Double = 0
     private var from: Pose?
     private var fade: Double = 0
     private let fadeLength = 0.5
 
-    init(rig: Rig, clip: Clip) {
+    init(rig: Rig, springs: Springs?, clip: Clip) {
         self.rig = rig
+        self.springs = springs
         self.clip = clip
     }
 
@@ -176,8 +178,9 @@ final class Player {
         fade = 0
     }
 
-    func step(_ dt: Double) {
+    func step(_ dt: Double, yaw: Float) {
         time += dt
+        clock += dt
         if time > clip.duration { time = time.truncatingRemainder(dividingBy: max(clip.duration, 0.001)) }
         var pose = clip.sample(time)
         if let start = from {
@@ -186,6 +189,8 @@ final class Player {
             pose = start.blended(to: pose, w * w * (3 - 2 * w))
             if w >= 1 { from = nil }
         }
-        rig.apply(pose)
+        var locals = rig.locals(for: pose)
+        springs?.update(&locals, yaw: yaw, dt: dt, time: clock)
+        rig.model.jointTransforms = locals
     }
 }

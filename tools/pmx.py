@@ -1,7 +1,11 @@
 """A minimal PMX 2.x reader: the texture list and the bones.
 
 python3 -I tools/pmx.py textures Ani.pmx   -> one texture path per line
-python3 -I tools/pmx.py bones Ani.pmx      -> JSON [{name, parent, pos, grant}]
+python3 -I tools/pmx.py bones Ani.pmx      -> JSON [{name, parent, pos, grant, physical}]
+python3 -I tools/pmx.py rig body.pmx lender.pmx...
+                                           -> JSON {physical: [bone names]}: the body's
+                                              bones with a rigid body in any of the files,
+                                              by index, as the site's springs.ts takes them
 
 Bone positions are given as three.js's MMDLoader has them (z negated, MMD units),
 the frame the site's clips are sampled in.
@@ -82,13 +86,42 @@ def read(path):
                 bone()
                 if r.take('B'): r.skip(24)
         bones.append({'name': name, 'parent': parent, 'pos': [x, y, -z], 'grant': grant})
+
+    morph_size, rigid_size = g[6], g[7]
+    for _ in range(r.take('i')):
+        text(); text(); r.skip(1)
+        kind = r.take('B')
+        item = {0: morph_size + 4, 1: vsize + 12, 2: bsize + 28, 8: msize + 113,
+                9: morph_size + 4, 10: rigid_size + 25}.get(kind, vsize + 16)
+        r.skip(r.take('i') * item)
+    for _ in range(r.take('i')):
+        text(); text(); r.skip(1)
+        for _ in range(r.take('i')):
+            r.skip(bsize if r.take('B') == 0 else morph_size)
+
+    # Bones with a physics rigid body (mode 1 or 2): the ones the author let move.
+    physical = []
+    for _ in range(r.take('i')):
+        text(); text()
+        b = bone()
+        r.skip(1 + 2 + 1 + 36 + 20)
+        if r.take('B') != 0 and 0 <= b < len(bones):
+            physical.append(bones[b]['name'])
+    for b in bones:
+        b['physical'] = b['name'] in physical
     return model, textures, bones
 
 
 if __name__ == '__main__':
     what, path = sys.argv[1:3]
     model, textures, bones = read(path)
-    if what == 'textures':
+    if what == 'rig':
+        moving = {i for i, b in enumerate(bones) if b['physical']}
+        for lender in sys.argv[3:]:
+            moving |= {i for i, b in enumerate(read(lender)[2]) if b['physical']}
+        json.dump({'physical': [bones[i]['name'] for i in sorted(moving)]}, sys.stdout,
+                  ensure_ascii=False)
+    elif what == 'textures':
         print('model:', model, file=sys.stderr)
         print('\n'.join(textures))
     else:

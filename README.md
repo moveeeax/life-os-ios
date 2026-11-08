@@ -1,8 +1,9 @@
 # life-os-ios
 
 Native iOS client for Life OS with Ani as the whole interface. Spike stage:
-the model is shown in RealityKit, blinks and plays the site's clips
-(a tap switches between them).
+the model is shown in RealityKit, blinks, plays the site's clips (a tap
+switches between them), turns under a horizontal drag and moves its hair and
+cloth on springs.
 
 ## Build
 
@@ -34,5 +35,17 @@ in Node and samples a clip at 30 fps: a local rotation per MMD bone and the
 Blender's Z-up frame and their own rest orientations, so each rotation is turned
 into that frame and wrapped in the rest rotations of the joint and its parent.
 Like the site's engine it cancels the waist on 腰キャンセル, copies the legs to
-the D bones and shares the twist on 腕捩/手捩 1-3. Leg IK, grounding and spring
-bones are not ported yet.
+the D bones and shares the twist on 腕捩/手捩 1-3. Leg IK and grounding are not
+ported yet.
+
+## Springs and turning
+
+`App/Springs.swift` ports the site's `springs.ts` with the group settings and
+colliders of `engine.ts`: VRM-style spring bones for the bones that have a
+physics rigid body in the body or the dress PMX (`tools/pmx.py rig` writes them
+to `Resources/rig.json`), ties between neighbours on a skirt ring, front panels
+following the thighs. It runs in the skeleton's frame turned by her yaw, so a
+turn swings the hair and the drape.
+
+A drag turns her as on the site: 0.012 rad a point with inertia, back to face
+the screen 2.5 s after the last touch. The chest jiggle is not ported.
