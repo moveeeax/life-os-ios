@@ -31,6 +31,7 @@ struct AniView: View {
                     return
                 }
                 content.add(ani)
+                Self.doubleSide(in: ani)
 
                 guard let blink = Blink(in: ani) else {
                     status = "No blink morph (まばたき) on the mesh"
@@ -75,6 +76,30 @@ struct AniView: View {
               let i = Self.clips.firstIndex(of: player.current.split(separator: "/").last
                   .map { String($0).replacingOccurrences(of: ".vmd", with: "") } ?? "") else { return }
         if let clip = Clip.named(Self.clips[(i + 1) % Self.clips.count]) { player.play(clip) }
+    }
+
+    /// The skirts, frills and bows are single-sided in the PMX: once the springs
+    /// swing them, their inner side faces the camera and vanishes. As on the
+    /// site (engine.ts), they are drawn from both sides. USD names have '_'
+    /// for '-' (P1_OutSkirt).
+    private static func doubleSide(in root: Entity) {
+        let pattern = /Skirt|BackBow|UnderPants|Socks.Lace/
+        for model in Rig.models(in: root) {
+            guard var component = model.model else { continue }
+            component.materials = component.materials.map { material in
+                guard let name = material.name, name.contains(pattern) else { return material }
+                if var m = material as? PhysicallyBasedMaterial {
+                    m.faceCulling = .none
+                    return m
+                }
+                if var m = material as? ShaderGraphMaterial {
+                    m.faceCulling = .none
+                    return m
+                }
+                return material
+            }
+            model.model = component
+        }
     }
 
     /// The bones with a rigid body in the PMX files (tools/pmx.py rig).
