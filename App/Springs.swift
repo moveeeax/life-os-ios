@@ -27,6 +27,7 @@ final class Springs {
     private static let maxTurn: Float = 0.6
     private static let identity = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
 
+    // Tested on PMX names (P1-Skirt_0_0), as on the site.
     private static let groups: [(name: String, test: (String) -> Bool, settings: Settings)] = [
         ("p1", { $0.hasPrefix("P1-Skirt") },
          Settings(stiffness: 0.6, gravity: 1.2, drag: 0.6, radius: 0.25, wind: 0.05, follow: 0.5)),
@@ -67,6 +68,7 @@ final class Springs {
 
     private final class Joint {
         let index: Int
+        let name: String
         let parent: Int
         let depth: Int
         let group: String
@@ -83,9 +85,10 @@ final class Springs {
         var cur = SIMD3<Float>.zero
         var prev = SIMD3<Float>.zero
 
-        init(index: Int, parent: Int, depth: Int, group: String, s: Settings,
+        init(index: Int, name: String, parent: Int, depth: Int, group: String, s: Settings,
              initQ: simd_quatf, tailLocal: SIMD3<Float>) {
             self.index = index
+            self.name = name
             self.parent = parent
             self.depth = depth
             self.group = group
@@ -120,6 +123,7 @@ final class Springs {
     private var links: [Link] = []
     private var legs: [Leg] = []
     private let colliderJoints: [(Int, Int?, Float)]
+    private let head: Int?
     private var colliders: [Collider] = []
     /// Groups not simulated: the outfit not worn.
     var off: Set<String> = ["p2"]
@@ -132,23 +136,26 @@ final class Springs {
 
     init?(rig: Rig, physical: Set<String>) {
         self.rig = rig
-        let names = rig.names
-        let index = rig.index
+        // The PMX name of each joint, where the PMX lists it.
+        var pmx = rig.names
+        for name in physical { if let i = rig.joint(name) { pmx[i] = name } }
+        let names = pmx
         var children = [[Int]](repeating: [], count: names.count)
         for (i, p) in rig.parents.enumerated() {
             if let p { children[p].append(i) }
         }
         func depth(_ i: Int) -> Int { rig.parents[i].map { depth($0) + 1 } ?? 0 }
 
-        for (i, name) in names.enumerated() where physical.contains(name) {
+        let moving = Set(physical.compactMap { rig.joint($0) })
+        for (i, name) in names.enumerated() where moving.contains(i) {
             guard let parent = rig.parents[i],
                   let group = Self.groups.first(where: { $0.test(name) }) else { continue }
             // The tail is the first real child; a leaf gets a virtual one along
             // its own segment. mmd_tools' helper joints are not children here.
-            let child = children[i].first { !names[$0].hasPrefix("_") }
+            let child = children[i].first { !rig.names[$0].hasPrefix("_") }
             let tail = child.map { rig.rest[$0].translation } ?? rig.rest[i].translation * 0.6
             guard simd_length(tail) > 1e-6 else { continue }
-            joints.append(Joint(index: i, parent: parent, depth: depth(i), group: group.name,
+            joints.append(Joint(index: i, name: name, parent: parent, depth: depth(i), group: group.name,
                                 s: group.settings, initQ: rig.rest[i].rotation, tailLocal: tail))
         }
         if joints.isEmpty { return nil }
@@ -156,9 +163,10 @@ final class Springs {
         levels = Array(Set(joints.map(\.depth))).sorted()
 
         colliderJoints = Self.colliderSpecs.compactMap { a, b, r in
-            guard let ia = index[a] else { return nil }
-            return (ia, b.flatMap { index[$0] }, r * Rig.scale)
+            guard let ia = rig.joint(a) else { return nil }
+            return (ia, b.flatMap { rig.joint($0) }, r * Rig.scale)
         }
+        head = rig.joint("頭")
 
         // Calibrate in the bind pose, unturned.
         begin(locals: rig.rest, yaw: 0)
@@ -183,12 +191,12 @@ final class Springs {
         let ring = /^(.+Skirt)_(\d+)_(\d+)$/
         var byKey: [String: Joint] = [:]
         for j in joints {
-            if let m = rig.names[j.index].wholeMatch(of: ring) {
+            if let m = j.name.wholeMatch(of: ring) {
                 byKey["\(m.1)|\(m.2)|\(m.3)"] = j
             }
         }
         for j in joints {
-            guard let m = rig.names[j.index].wholeMatch(of: ring), let around = Int(m.3) else { continue }
+            guard let m = j.name.wholeMatch(of: ring), let around = Int(m.3) else { continue }
             let count = byKey.keys.filter { $0.hasPrefix("\(m.1)|\(m.2)|") }.count
             if let n = byKey["\(m.1)|\(m.2)|\((around + 1) % count)"] {
                 links.append(Link(a: j, b: n, rest: simd_distance(j.cur, n.cur)))
@@ -206,8 +214,8 @@ final class Springs {
     /// A front skirt panel near a thigh turns its rest direction with that
     /// thigh, so a leg swinging forward carries the panel instead of slitting it.
     private func makeLeads() {
-        guard let hips = rig.index["下半身"],
-              let left = rig.index["左足D"], let right = rig.index["右足D"] else { return }
+        guard let hips = rig.joint("下半身"),
+              let left = rig.joint("左足D"), let right = rig.joint("右足D") else { return }
         legs = [
             Leg(thigh: left, hips: hips, a: [1.16, 12.65, -0.11], b: [0.91, 7.26, -0.13], r: 1.15),
             Leg(thigh: right, hips: hips, a: [-1.16, 12.65, -0.11], b: [-0.91, 7.26, -0.13], r: 1.15),
@@ -328,7 +336,7 @@ final class Springs {
     private func placeColliders() {
         colliders = colliderJoints.map { a, b, r in
             var c = Collider(a: world(a).p, b: b.map { world($0).p }, r: r)
-            if rig.names[a] == "頭" { c.a += yaw.act(Self.headUp) }
+            if a == head { c.a += yaw.act(Self.headUp) }
             return c
         }
     }

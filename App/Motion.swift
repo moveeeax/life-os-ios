@@ -74,15 +74,22 @@ final class Rig {
     // Leg bones whose turn the skinned D bones copy (engine.ts: LEG).
     private static let legs = ["左足", "右足", "左ひざ", "右ひざ", "左足首", "右足首"]
 
+    /// A PMX bone name as USD has it: a prim name allows no '-' or '.', the
+    /// export writes '_' for them (P1-Skirt_0_0 is P1_Skirt_0_0).
+    static func usdName(_ name: String) -> String {
+        String(name.map { $0.isLetter || $0.isNumber || $0 == "_" ? $0 : "_" })
+    }
+
     static func toSkeleton(_ v: SIMD3<Float>) -> SIMD3<Float> { frame.act(v) }
     static func toSite(_ v: SIMD3<Float>) -> SIMD3<Float> { frame.inverse.act(v) }
 
     let model: ModelEntity
-    /// Joint names without their paths, their parents and their rest transforms.
+    /// Joint names without their paths (USD names), their parents and their
+    /// rest transforms.
     let names: [String]
     let parents: [Int?]
     let rest: [Transform]
-    let index: [String: Int]
+    private let index: [String: Int]
     private let restWorld: [simd_quatf]
 
     init?(in root: Entity) {
@@ -109,6 +116,9 @@ final class Rig {
         self.restWorld = paths.indices.map(restWorld)
     }
 
+    /// The joint of a PMX bone.
+    func joint(_ pmxName: String) -> Int? { index[Self.usdName(pmxName)] }
+
     /// The joints' local transforms for a site pose.
     func locals(for pose: Pose) -> [Transform] {
         var local = pose.rotations
@@ -129,9 +139,11 @@ final class Rig {
         }
 
         var transforms = rest
+        var byJoint = [simd_quatf?](repeating: nil, count: rest.count)
+        for (name, q) in local { if let i = joint(name) { byJoint[i] = q } }
         for i in transforms.indices {
             let parentRest = parents[i].map { restWorld[$0] } ?? Self.identity
-            if let q = local[names[i]] {
+            if let q = byJoint[i] {
                 let turn = Self.frame * q * Self.frame.inverse
                 transforms[i].rotation = parentRest.inverse * turn * restWorld[i]
             }
