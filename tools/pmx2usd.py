@@ -28,6 +28,70 @@ def drop_faces(m, unwanted):
     bm.to_mesh(m.data); bm.free()
     for i in reversed(idx): m.data.materials.pop(index=i)
 
+LACE = ['P1-InnerSkirt', 'P1-UnderPants', 'Shared-Socks-Lace']
+MMD = 0.08  # metres a model unit, the import scale
+
+
+def hug_lace(cloth, body):
+    """The site's hugLace (life-os-cpp, engine.ts): lace made for the first model
+    sinks into the v2 skin in places and stands off it in others. Each lace vertex
+    goes to the nearest point of the v2 skin, 0.03 units out along its normal
+    plus a twentieth of any depth it stood off, and takes the bone weights the
+    skin has there (its triangle's three vertices blended by barycentric weight,
+    the four strongest bones kept)."""
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+    from mathutils.geometry import barycentric_transform
+
+    skin = {i for i, ms in enumerate(body.material_slots) if ms.material and ms.material.name == 'Body_Skin'}
+    bw = body.matrix_world
+    verts = [bw @ v.co for v in body.data.vertices]
+    tris = [list(p.vertices) for p in body.data.polygons if p.material_index in skin and len(p.vertices) == 3]
+    tree = BVHTree.FromPolygons(verts, tris)
+    normals = [(bw.to_3x3() @ v.normal).normalized() for v in body.data.vertices]
+    bgroups = {g.index: g.name for g in body.vertex_groups}
+    bweights = [{bgroups[e.group]: e.weight for e in v.groups if e.weight > 0} for v in body.data.vertices]
+
+    lace = {i for i, ms in enumerate(cloth.material_slots)
+            if ms.material and ms.material.name.split('.')[0] in LACE}
+    targets = {v for p in cloth.data.polygons if p.material_index in lace for v in p.vertices}
+    cw = cloth.matrix_world
+    inv = cw.inverted()
+    groups = {}
+
+    def group(name):
+        if name not in groups:
+            groups[name] = cloth.vertex_groups.get(name) or cloth.vertex_groups.new(name=name)
+        return groups[name]
+
+    moved = 0
+    for vi in targets:
+        v = cloth.data.vertices[vi]
+        p = cw @ v.co
+        sp, _, ti, _ = tree.find_nearest(p)
+        if sp is None:
+            continue
+        a, b, c = (verts[k] for k in tris[ti])
+        # Barycentric weights of sp in its triangle: sp carried onto the unit triangle.
+        w = barycentric_transform(sp, a, b, c, Vector((1, 0, 0)), Vector((0, 1, 0)), Vector((0, 0, 1)))
+        sn = (normals[tris[ti][0]] * w.x + normals[tris[ti][1]] * w.y + normals[tris[ti][2]] * w.z).normalized()
+        depth = (p - sp).dot(sn)
+        want = (0.03 + max(0, depth / MMD - 0.03) * 0.05) * MMD
+        v.co = inv @ (sp + sn * want)
+        blend = {}
+        for k, share in zip(tris[ti], (w.x, w.y, w.z)):
+            for bone, wt in bweights[k].items():
+                blend[bone] = blend.get(bone, 0) + wt * share
+        top = sorted(blend.items(), key=lambda kv: -kv[1])[:4]
+        total = sum(wt for _, wt in top) or 1
+        for g in list(v.groups):
+            cloth.vertex_groups[g.group].remove([vi])
+        for bone, wt in top:
+            group(bone).add([vi], wt / total, 'REPLACE')
+        moved += 1
+    print('lace hugged', moved, 'vertices of', len(targets))
+
+
 if clothes:
     body_arm = arm[0]
     before = set(bpy.data.objects)
@@ -43,8 +107,11 @@ if clothes:
         missing = [g.name for g in m.vertex_groups if g.name not in body_arm.data.bones]
         print('clothes', m.name, len(m.data.vertices), 'materials', len(m.data.materials),
               'groups without a body bone', len(missing))
+    cloth_meshes = [o for o in new if o.type == 'MESH']
     for o in new:
         if o.type != 'MESH': bpy.data.objects.remove(o)
+    for m in cloth_meshes:
+        hug_lace(m, meshes[0])
 
 for mat in bpy.data.materials:
     if not mat.use_nodes: continue
