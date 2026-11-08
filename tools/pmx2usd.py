@@ -28,6 +28,15 @@ def drop_faces(m, unwanted):
     bm.to_mesh(m.data); bm.free()
     for i in reversed(idx): m.data.materials.pop(index=i)
 
+_alpha = {}
+
+
+def has_alpha(img):
+    if img.name not in _alpha:
+        _alpha[img.name] = min(img.pixels[3::4]) < 0.999
+    return _alpha[img.name]
+
+
 LACE = ['P1-InnerSkirt', 'P1-UnderPants', 'Shared-Socks-Lace']
 MMD = 0.08  # metres a model unit, the import scale
 
@@ -127,7 +136,11 @@ for mat in bpy.data.materials:
     if img:
         t = nt.nodes.new('ShaderNodeTexImage'); t.image = img
         nt.links.new(t.outputs['Color'], bs.inputs['Base Color'])
-        if img.depth == 32: nt.links.new(t.outputs['Alpha'], bs.inputs['Alpha'])
+        # Only a texture with see-through pixels makes the material blended: every
+        # texture here is RGBA, and an opaque one wired to alpha made skin and
+        # hair blended too, drawn out of order behind the lace.
+        if img.depth == 32 and has_alpha(img):
+            nt.links.new(t.outputs['Alpha'], bs.inputs['Alpha'])
     nt.links.new(bs.outputs['BSDF'], out.inputs['Surface'])
     print('material', mat.name, 'tex', img.name if img else None, 'alpha', round(dc[3],2))
 # The body's own lingerie is never shown: she wears the dress over it.
