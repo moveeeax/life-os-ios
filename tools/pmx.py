@@ -3,9 +3,10 @@
 python3 -I tools/pmx.py textures Ani.pmx   -> one texture path per line
 python3 -I tools/pmx.py bones Ani.pmx      -> JSON [{name, parent, pos, grant, physical}]
 python3 -I tools/pmx.py rig body.pmx lender.pmx...
-                                           -> JSON {physical: [bone names]}: the body's
-                                              bones with a rigid body in any of the files,
-                                              by index, as the site's springs.ts takes them
+                                           -> JSON {physical, bones}: the body's bones with a
+                                              rigid body in any of the files, by index, as the
+                                              site's springs.ts takes them; and every bone with
+                                              its parent and bind position (site frame)
 
 Bone positions are given as three.js's MMDLoader has them (z negated, MMD units),
 the frame the site's clips are sampled in.
@@ -133,8 +134,9 @@ if __name__ == '__main__':
         moving = {i for i, b in enumerate(bones) if b['physical']}
         for lender in sys.argv[3:]:
             moving |= {i for i, b in enumerate(read(lender)[2]) if b['physical']}
-        json.dump({'physical': [bones[i]['name'] for i in sorted(moving)]}, sys.stdout,
-                  ensure_ascii=False)
+        json.dump({'physical': [bones[i]['name'] for i in sorted(moving)],
+                   'bones': [{'name': b['name'], 'parent': b['parent'], 'pos': b['pos']} for b in bones]},
+                  sys.stdout, ensure_ascii=False)
     elif what == 'materials':
         json.dump(materials, sys.stdout, ensure_ascii=False)
     elif what == 'textures':

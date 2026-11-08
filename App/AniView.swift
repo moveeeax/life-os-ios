@@ -1,15 +1,13 @@
 import RealityKit
 import SwiftUI
 
-/// The whole screen: Ani at full height, blinking and moving. A horizontal
-/// drag turns her round, a tap switches to the next clip.
+/// The whole screen: Ani at full height, living as on the site. A horizontal
+/// drag turns her round, a tap greets.
 struct AniView: View {
     @State private var update: EventSubscription?
     @State private var player: Player?
     @State private var spin = Spin()
     @State private var status = "Loading Ani…"
-
-    private static let clips = ["idle_happy", "p1_04"]
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -34,27 +32,23 @@ struct AniView: View {
                 Self.doubleSide(in: ani)
                 Toon.apply(to: ani)
 
-                guard let blink = Blink(in: ani) else {
-                    status = "No blink morph (まばたき) on the mesh"
-                    return
-                }
+                let face = Face(in: ani)
                 guard let rig = Rig(in: ani) else {
                     status = "No skeleton on the model"
                     return
                 }
-                guard let first = Clip.named(Self.clips[0]) else {
-                    status = "No clip \(Self.clips[0]).json in the bundle"
+                guard let life = Life() else {
+                    status = "No skeleton data: Resources/rig.json missing"
                     return
                 }
                 let springs = Self.physical().flatMap { Springs(rig: rig, physical: $0) }
-                let player = Player(rig: rig, springs: springs, clip: first)
+                let player = Player(rig: rig, springs: springs, life: life, face: face)
                 let spin = self.spin
                 self.player = player
                 status = springs == nil ? "No springs: Resources/rig.json missing" : ""
                 update = content.subscribe(to: SceneEvents.Update.self) { event in
                     spin.step(event.deltaTime)
                     ani.orientation = simd_quatf(angle: spin.yaw, axis: [0, 1, 0])
-                    blink.step(event.deltaTime)
                     player.step(event.deltaTime, yaw: spin.yaw)
                 }
             }
@@ -62,21 +56,14 @@ struct AniView: View {
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { spin.drag(to: $0.translation.width) }
-                    .onEnded { _ in if spin.release() { next() } }
+                    .onEnded { _ in if spin.release() { player?.greet() } }
             )
 
-            Text(status.isEmpty ? (player?.current ?? "") : status)
+            Text(status)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .padding()
         }
-    }
-
-    private func next() {
-        guard let player,
-              let i = Self.clips.firstIndex(of: player.current.split(separator: "/").last
-                  .map { String($0).replacingOccurrences(of: ".vmd", with: "") } ?? "") else { return }
-        if let clip = Clip.named(Self.clips[(i + 1) % Self.clips.count]) { player.play(clip) }
     }
 
     /// The skirts, frills and bows are single-sided in the PMX: once the springs
@@ -154,46 +141,36 @@ final class Spin {
     }
 }
 
-/// A blink every three to six seconds, 0.16 s long, as on the site
-/// (life-os-cpp, frontend/src/pages/now/ani/engine.ts).
+/// The face's blend shapes by name (まばたき, mouthSmileLeft...), on the mesh
+/// that has them.
 @MainActor
-final class Blink {
+final class Face {
     private let model: ModelEntity
     private let shape: BlendShapeWeightsSet.Index
-    private let weight: Int
-    private var clock: TimeInterval = 0
-    private var next: TimeInterval = 2.5
-    private let length: TimeInterval = 0.16
+    private let weights: [String: Int]
 
-    init?(in root: Entity, morph: String = "まばたき") {
+    init?(in root: Entity) {
         for model in Rig.models(in: root) {
             guard let mesh = model.model?.mesh else { continue }
-            var component = BlendShapeWeightsComponent(
+            let component = BlendShapeWeightsComponent(
                 weightsMapping: BlendShapeWeightsMapping(meshResource: mesh))
             let set = component.weightSet
-            guard let shape = set.indices.first(where: { set[$0].weightNames.contains(morph) }),
-                  let weight = set[shape].weightNames.firstIndex(of: morph) else { continue }
-            component.weightSet[shape].weights[weight] = 0
+            guard let shape = set.indices.first(where: { set[$0].weightNames.contains("まばたき") }) else { continue }
             model.components.set(component)
             self.model = model
             self.shape = shape
-            self.weight = weight
+            weights = Dictionary(set[shape].weightNames.enumerated().map { ($1, $0) },
+                                 uniquingKeysWith: { a, _ in a })
             return
         }
         return nil
     }
 
-    func step(_ dt: TimeInterval) {
-        clock += dt
-        let d = clock - next
-        var value: Float = 0
-        if d > 0 && d < length {
-            value = Float(sin(d / length * .pi))
-        } else if d >= length {
-            next = clock + .random(in: 3...6)
-        }
+    func set(_ values: [String: Float]) {
         guard var component = model.components[BlendShapeWeightsComponent.self] else { return }
-        component.weightSet[shape].weights[weight] = value
+        for (name, value) in values {
+            if let i = weights[name] { component.weightSet[shape].weights[i] = value }
+        }
         model.components.set(component)
     }
 }

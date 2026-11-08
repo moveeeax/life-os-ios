@@ -4,7 +4,7 @@
  * JSON: per frame, a local rotation per MMD bone and the センター offset, in
  * three.js's frame and MMD units, as the site's engine would apply them.
  *
- * node tools/export-clip.mts <bones.json> <clip, e.g. mixamo/idle_happy or poses3/p1_04.vmd> <out.json>
+ * node tools/export-clip.mts <bones.json> <clip, e.g. mixamo/idle_happy or poses3/p1_04.vmd> <out.json> [name]
  *
  * LIFE_OS_CPP points at the life-os-cpp checkout (its frontend's node_modules
  * gives three.js); ANI_BASE at the bucket folder of Ani.
@@ -34,7 +34,7 @@ const front = join(repo, 'frontend');
 const THREE = await import(join(front, 'node_modules/three/build/three.module.js'));
 const motion = await import(join(front, 'src/pages/now/ani/motion.ts'));
 
-const [bonesPath, clipName, outPath] = process.argv.slice(2);
+const [bonesPath, clipName, outPath, label] = process.argv.slice(2);
 type Bone = { name: string; parent: number; pos: [number, number, number] };
 const bones: Bone[] = JSON.parse(readFileSync(bonesPath, 'utf8'));
 
@@ -66,8 +66,16 @@ for (let f = 0; f <= frames; f++) {
   offsets.push(pose.offset.toArray());
 }
 
+// A pose held still (a one-frame VMD) needs one frame.
+const still = rotations.every((r) => r.every((v, i) => v === rotations[0][i]))
+  && offsets.every((o) => o.every((v, i) => v === offsets[0][i]));
+if (still) {
+  rotations.length = 1;
+  offsets.length = 1;
+}
+
 writeFileSync(
   outPath,
-  JSON.stringify({ name: clipName, fps: FPS, duration: clip.duration, bones: names, rotations, offsets }),
+  JSON.stringify({ name: label ?? clipName, fps: FPS, duration: clip.duration, bones: names, rotations, offsets }),
 );
-console.log(`${clipName}: ${names.length} bones, ${frames + 1} frames, ${clip.duration.toFixed(2)} s`);
+console.log(`${clipName}: ${names.length} bones, ${rotations.length} frames, ${clip.duration.toFixed(2)} s`);

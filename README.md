@@ -1,9 +1,9 @@
 # life-os-ios
 
 Native iOS client for Life OS with Ani as the whole interface. Spike stage:
-the model is shown in RealityKit, blinks, plays the site's clips (a tap
-switches between them), turns under a horizontal drag and moves its hair and
-cloth on springs.
+the model is shown in RealityKit and lives as on the site: an idle pose with
+breath and weight shifts, now and then an emote or a pose over it, hair and
+cloth on springs, a turn under a horizontal drag, a greeting on a tap.
 
 ## Build
 
@@ -37,8 +37,23 @@ in Node and samples a clip at 30 fps: a local rotation per MMD bone and the
 Blender's Z-up frame and their own rest orientations, so each rotation is turned
 into that frame and wrapped in the rest rotations of the joint and its parent.
 Like the site's engine it cancels the waist on 腰キャンセル, copies the legs to
-the D bones and shares the twist on 腕捩/手捩 1-3. Leg IK and grounding are not
-ported yet.
+the D bones and shares the twist on 腕捩/手捩 1-3.
+
+`tools/build-clips.sh` exports the site's set: the greeting, the eight emotes
+and the calm pool of poses (`poses.ts`); a pose held still is stored as one
+frame.
+
+## Idle life
+
+`App/Life.swift` ports the engine's frame in the site's own frame (MMD bones
+at identity, bind positions from `Resources/rig.json`), with forward
+kinematics over it: the weight from one leg to the other every 4-9 s, breath in
+the chest and shoulders, the feet by two-bone IK to their 足ＩＫ targets, the
+arms by two-bone IK to the skirt's flare and pushed out of the body's capsules
+(`reach`), the head's sway, blinks and a soft smile. Every 8-20 s an emote or a
+calm pose fades in over it, and while it plays she is grounded on her lowest
+point (`ground`). Not ported: looking at a point, touch reactions, moods, the
+night pool and yawns, the chest and seat jiggle.
 
 ## Springs and turning
 

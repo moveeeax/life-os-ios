@@ -162,47 +162,33 @@ final class Rig {
     }
 }
 
-/// Plays clips one after another with a short blend between them, then lets
-/// the springs move hair and cloth on the finished pose.
+/// Each frame: her idle life (and the clip over it) as a site pose, put on
+/// the skeleton; then the springs move hair and cloth on the finished pose.
 @MainActor
 final class Player {
     private let rig: Rig
     private let springs: Springs?
-    private var clip: Clip
-    private var time: Double = 0
+    private let life: Life
+    private let face: Face?
     private var clock: Double = 0
-    private var from: Pose?
-    private var fade: Double = 0
-    private let fadeLength = 0.5
 
-    init(rig: Rig, springs: Springs?, clip: Clip) {
+    init(rig: Rig, springs: Springs?, life: Life, face: Face?) {
         self.rig = rig
         self.springs = springs
-        self.clip = clip
+        self.life = life
+        self.face = face
     }
 
-    var current: String { clip.name }
+    var current: String? { life.current }
 
-    func play(_ next: Clip) {
-        from = clip.sample(time)
-        clip = next
-        time = 0
-        fade = 0
-    }
+    func greet() { life.greet() }
 
     func step(_ dt: Double, yaw: Float) {
-        time += dt
         clock += dt
-        if time > clip.duration { time = time.truncatingRemainder(dividingBy: max(clip.duration, 0.001)) }
-        var pose = clip.sample(time)
-        if let start = from {
-            fade += dt
-            let w = Float(min(fade / fadeLength, 1))
-            pose = start.blended(to: pose, w * w * (3 - 2 * w))
-            if w >= 1 { from = nil }
-        }
+        let (pose, shapes) = life.step(dt)
         var locals = rig.locals(for: pose)
         springs?.update(&locals, yaw: yaw, dt: dt, time: clock)
         rig.model.jointTransforms = locals
+        face?.set(shapes)
     }
 }
