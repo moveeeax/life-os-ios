@@ -1,0 +1,5 @@
+build/
+Resources/Ani.usdz
+*.xcodeproj/
+DerivedData/
+.DS_Store
