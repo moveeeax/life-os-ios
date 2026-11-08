@@ -11,7 +11,7 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 for m in addon_utils.modules():
     if 'mmd_tools' in m.__name__:
         addon_utils.enable(m.__name__, default_set=True); print('enabled', m.__name__)
-bpy.ops.mmd_tools.import_model(filepath=src, scale=0.08, types={'MESH','ARMATURE','MORPHS'}, log_level='WARNING')
+bpy.ops.mmd_tools.import_model(filepath=src, scale=0.08, types={'MESH','ARMATURE','MORPHS'}, log_level='WARNING', rename_bones=False)
 arm = [o for o in bpy.data.objects if o.type=='ARMATURE']
 meshes = [o for o in bpy.data.objects if o.type=='MESH']
 print('armatures', [(a.name, len(a.data.bones)) for a in arm])
@@ -31,7 +31,7 @@ def drop_faces(m, unwanted):
 if clothes:
     body_arm = arm[0]
     before = set(bpy.data.objects)
-    bpy.ops.mmd_tools.import_model(filepath=clothes, scale=0.08, types={'MESH','ARMATURE'}, log_level='WARNING')
+    bpy.ops.mmd_tools.import_model(filepath=clothes, scale=0.08, types={'MESH','ARMATURE'}, log_level='WARNING', rename_bones=False)
     new = [o for o in bpy.data.objects if o not in before]
     for m in [o for o in new if o.type == 'MESH']:
         drop_faces(m, lambda mat: not mat or mat.name.split('.')[0] not in KEEP)

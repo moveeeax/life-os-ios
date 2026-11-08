@@ -1,10 +1,14 @@
 import RealityKit
 import SwiftUI
 
-/// The whole screen: Ani, framed from the knees up, blinking.
+/// The whole screen: Ani at full height, blinking and moving. A tap switches
+/// to the next clip.
 struct AniView: View {
     @State private var update: EventSubscription?
+    @State private var player: Player?
     @State private var status = "Loading Ani…"
+
+    private static let clips = ["idle_happy", "p1_04"]
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -13,7 +17,7 @@ struct AniView: View {
 
                 let camera = PerspectiveCamera()
                 camera.camera.fieldOfViewInDegrees = 30
-                camera.look(at: [0, 1.15, 0], from: [0, 1.2, 2.6], relativeTo: nil)
+                camera.look(at: [0, 0.85, 0], from: [0, 0.95, 4.4], relativeTo: nil)
                 content.add(camera)
 
                 let light = DirectionalLight()
@@ -31,19 +35,37 @@ struct AniView: View {
                     status = "No blink morph (まばたき) on the mesh"
                     return
                 }
+                guard let rig = Rig(in: ani) else {
+                    status = "No skeleton on the model"
+                    return
+                }
+                guard let first = Clip.named(Self.clips[0]) else {
+                    status = "No clip \(Self.clips[0]).json in the bundle"
+                    return
+                }
+                let player = Player(rig: rig, clip: first)
+                self.player = player
                 status = ""
                 update = content.subscribe(to: SceneEvents.Update.self) { event in
                     blink.step(event.deltaTime)
+                    player.step(event.deltaTime)
                 }
             }
             .background(Color(white: 0.92))
+            .onTapGesture { next() }
 
-            if !status.isEmpty {
-                Text(status)
-                    .font(.footnote)
-                    .padding()
-            }
+            Text(status.isEmpty ? (player?.current ?? "") : status)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .padding()
         }
+    }
+
+    private func next() {
+        guard let player,
+              let i = Self.clips.firstIndex(of: player.current.split(separator: "/").last
+                  .map { String($0).replacingOccurrences(of: ".vmd", with: "") } ?? "") else { return }
+        if let clip = Clip.named(Self.clips[(i + 1) % Self.clips.count]) { player.play(clip) }
     }
 }
 
@@ -59,18 +81,21 @@ final class Blink {
     private let length: TimeInterval = 0.16
 
     init?(in root: Entity, morph: String = "まばたき") {
-        guard let model = Self.skinnedModel(in: root),
-              let mesh = model.model?.mesh else { return nil }
-        var component = BlendShapeWeightsComponent(
-            weightsMapping: BlendShapeWeightsMapping(meshResource: mesh))
-        let set = component.weightSet
-        guard let shape = set.indices.first(where: { set[$0].weightNames.contains(morph) }),
-              let weight = set[shape].weightNames.firstIndex(of: morph) else { return nil }
-        component.weightSet[shape].weights[weight] = 0
-        model.components.set(component)
-        self.model = model
-        self.shape = shape
-        self.weight = weight
+        for model in Rig.models(in: root) {
+            guard let mesh = model.model?.mesh else { continue }
+            var component = BlendShapeWeightsComponent(
+                weightsMapping: BlendShapeWeightsMapping(meshResource: mesh))
+            let set = component.weightSet
+            guard let shape = set.indices.first(where: { set[$0].weightNames.contains(morph) }),
+                  let weight = set[shape].weightNames.firstIndex(of: morph) else { continue }
+            component.weightSet[shape].weights[weight] = 0
+            model.components.set(component)
+            self.model = model
+            self.shape = shape
+            self.weight = weight
+            return
+        }
+        return nil
     }
 
     func step(_ dt: TimeInterval) {
@@ -85,13 +110,5 @@ final class Blink {
         guard var component = model.components[BlendShapeWeightsComponent.self] else { return }
         component.weightSet[shape].weights[weight] = value
         model.components.set(component)
-    }
-
-    private static func skinnedModel(in entity: Entity) -> ModelEntity? {
-        if let model = entity as? ModelEntity, model.model != nil { return model }
-        for child in entity.children {
-            if let found = skinnedModel(in: child) { return found }
-        }
-        return nil
     }
 }

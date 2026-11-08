@@ -14,7 +14,7 @@ rm -rf "$WORK"
 mkdir -p "$SRC/textures" "$OUT"
 
 curl -sf -o "$SRC/Ani.pmx" "$BASE/v2/Ani.pmx"
-for t in $(python3 -I "$ROOT/tools/pmx_textures.py" "$SRC/Ani.pmx"); do
+for t in $(python3 -I "$ROOT/tools/pmx.py" textures "$SRC/Ani.pmx"); do
   curl -sf -o "$SRC/$t" "$BASE/v2/$t" || echo "missing in bucket: $t"
 done
 
@@ -22,7 +22,7 @@ done
 CLOTHES=$WORK/src/clothes
 mkdir -p "$CLOTHES"
 curl -sf -o "$CLOTHES/Ani.pmx" "$BASE/clothes/Ani.pmx"
-for t in $(python3 -I "$ROOT/tools/pmx_textures.py" "$CLOTHES/Ani.pmx"); do
+for t in $(python3 -I "$ROOT/tools/pmx.py" textures "$CLOTHES/Ani.pmx"); do
   mkdir -p "$CLOTHES/$(dirname "$t")"
   curl -sf -o "$CLOTHES/$t" "$BASE/clothes/$t" || echo "missing in bucket: clothes/$t"
 done

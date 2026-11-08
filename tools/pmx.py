@@ -1,0 +1,95 @@
+"""A minimal PMX 2.x reader: the texture list and the bones.
+
+python3 -I tools/pmx.py textures Ani.pmx   -> one texture path per line
+python3 -I tools/pmx.py bones Ani.pmx      -> JSON [{name, parent, pos, grant}]
+
+Bone positions are given as three.js's MMDLoader has them (z negated, MMD units),
+the frame the site's clips are sampled in.
+"""
+import json
+import struct
+import sys
+
+
+class Reader:
+    def __init__(self, data):
+        self.d, self.p = data, 0
+
+    def take(self, fmt):
+        v = struct.unpack_from('<' + fmt, self.d, self.p)
+        self.p += struct.calcsize('<' + fmt)
+        return v if len(v) > 1 else v[0]
+
+    def skip(self, n):
+        self.p += n
+
+
+def read(path):
+    r = Reader(open(path, 'rb').read())
+    assert r.d[:4] == b'PMX ', 'not a PMX file'
+    r.skip(8)
+    n = r.take('B')
+    g = list(r.d[r.p:r.p + n]); r.skip(n)
+    enc = 'utf-16-le' if g[0] == 0 else 'utf-8'
+    adduv, vsize, tsize, msize, bsize = g[1], g[2], g[3], g[4], g[5]
+    signed = {1: 'b', 2: 'h', 4: 'i'}
+    unsigned = {1: 'B', 2: 'H', 4: 'i'}
+
+    def text():
+        n = r.take('i')
+        s = r.d[r.p:r.p + n].decode(enc); r.skip(n)
+        return s
+
+    def tex(): return r.take(signed[tsize])
+    def bone(): return r.take(signed[bsize])
+
+    model = text(); text(); text(); text()
+    for _ in range(r.take('i')):
+        r.skip(32 + 16 * adduv)
+        w = r.take('B')
+        r.skip({0: bsize, 1: 2 * bsize + 4, 2: 4 * bsize + 16,
+                3: 2 * bsize + 4 + 36, 4: 4 * bsize + 16}[w])
+        r.skip(4)
+    r.skip(r.take('i') * vsize)
+    textures = [text().replace('\\', '/') for _ in range(r.take('i'))]
+
+    for _ in range(r.take('i')):
+        text(); text()
+        r.skip(16 + 12 + 4 + 12 + 1 + 16 + 4)
+        tex(); tex(); r.skip(1)
+        shared = r.take('B')
+        r.skip(1) if shared else tex()
+        text(); r.skip(4)
+
+    bones = []
+    for _ in range(r.take('i')):
+        name = text(); text()
+        x, y, z = r.take('3f')
+        parent = bone()
+        r.skip(4)
+        flags = r.take('H')
+        bone() if flags & 0x1 else r.skip(12)
+        grant = None
+        if flags & 0x300:
+            src, ratio = bone(), r.take('f')
+            if flags & 0x100: grant = {'from': src, 'ratio': ratio}
+        if flags & 0x400: r.skip(12)
+        if flags & 0x800: r.skip(24)
+        if flags & 0x2000: r.skip(4)
+        if flags & 0x20:
+            bone(); r.skip(8)
+            for _ in range(r.take('i')):
+                bone()
+                if r.take('B'): r.skip(24)
+        bones.append({'name': name, 'parent': parent, 'pos': [x, y, -z], 'grant': grant})
+    return model, textures, bones
+
+
+if __name__ == '__main__':
+    what, path = sys.argv[1:3]
+    model, textures, bones = read(path)
+    if what == 'textures':
+        print('model:', model, file=sys.stderr)
+        print('\n'.join(textures))
+    else:
+        json.dump(bones, sys.stdout, ensure_ascii=False)
