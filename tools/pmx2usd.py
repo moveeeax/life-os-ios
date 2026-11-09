@@ -114,14 +114,18 @@ def by_index(body_pmx, cloth_pmx):
 COVER = ['P1-TopCloth', 'P1-Vest']
 
 
-def hide_covered_skin(body, cloth, out=0.08, back=0.04):
+def hide_covered_skin(body, cloth, out=0.08, back=0.04, rings=2, sink=0.012):
     """The v2 body is fuller at the chest, shoulders and armpits than the body
     the dress was made for, so its skin comes through the bodice and the
     sleeves as the arms move. The first model hid its own skin under the dress
-    (its BodySkin-Chest(Hide) material); this does the same for v2: a skin
-    triangle goes when each of its corners has the bodice, the corset or a
-    sleeve within `out` metres along its normal (or `back` metres under it, for
-    cloth already sunk in). The skirt is left out: skin shows under it."""
+    (its BodySkin-Chest(Hide) material); this does the same for v2.
+
+    A skin vertex is covered when the bodice, the corset or a sleeve lies within
+    `out` metres along its normal (or `back` metres under it, for cloth already
+    sunk in). Skin goes only where it is covered `rings` rings deep, so the gaps
+    between sleeve and bodice keep skin behind them; covered skin that stays is
+    sunk `sink` metres along its normal (in every shape key), out of the
+    cloth's way. The skirt is left out: skin shows under it."""
     import bmesh
     from mathutils.bvhtree import BVHTree
 
@@ -133,22 +137,45 @@ def hide_covered_skin(body, cloth, out=0.08, back=0.04):
     tree = BVHTree.FromPolygons(cverts, ctris)
 
     skin = {i for i, ms in enumerate(body.material_slots) if ms.material and ms.material.name == 'Body_Skin'}
+    skin_verts = {v for p in body.data.polygons if p.material_index in skin for v in p.vertices}
     bw = body.matrix_world
     n3 = bw.to_3x3()
-    covered = []
+    covered = set()
     for v in body.data.vertices:
+        if v.index not in skin_verts:
+            continue
         p, n = bw @ v.co, (n3 @ v.normal).normalized()
-        hit = tree.ray_cast(p, n, out)[0] is not None or tree.ray_cast(p, -n, back)[0] is not None
-        covered.append(hit)
+        if tree.ray_cast(p, n, out)[0] is not None or tree.ray_cast(p, -n, back)[0] is not None:
+            covered.add(v.index)
+
+    neighbours = {i: set() for i in skin_verts}
+    for e in body.data.edges:
+        a, b = e.vertices
+        if a in neighbours and b in neighbours:
+            neighbours[a].add(b)
+            neighbours[b].add(a)
+    deep = set(covered)
+    for _ in range(rings):
+        deep = {v for v in deep if neighbours[v] <= deep}
+
+    # Sink the covered skin that stays, the same in every shape key.
+    inv = n3.inverted()
+    keys = body.data.shape_keys.key_blocks if body.data.shape_keys else []
+    for i in covered - deep:
+        v = body.data.vertices[i]
+        delta = inv @ ((n3 @ v.normal).normalized() * -sink)
+        v.co += delta
+        for k in keys:
+            k.data[i].co += delta
 
     bm = bmesh.new()
     bm.from_mesh(body.data)
-    gone = [f for f in bm.faces if f.material_index in skin and all(covered[v.index] for v in f.verts)]
+    gone = [f for f in bm.faces if f.material_index in skin and all(v.index in deep for v in f.verts)]
     bmesh.ops.delete(bm, geom=gone, context='FACES_ONLY')
     bm.to_mesh(body.data)
     bm.free()
-    print('skin under the dress hidden:', len(gone), 'triangles')
-
+    print('skin under the dress:', len(covered), 'vertices covered,', len(covered - deep), 'sunk,',
+          len(gone), 'triangles hidden')
 
 if clothes:
     body_arm = arm[0]
