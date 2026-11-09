@@ -31,11 +31,12 @@ final class Voice {
         engine.attach(player)
     }
 
-    /// Plays an MP3 line; returns when it ends.
-    func say(_ mp3: Data) async {
+    /// Plays a line (MP3 from the server, or another type by its extension);
+    /// returns when it ends.
+    func say(_ audio: Data, type: String = "mp3") async {
         stop()
-        let url = FileManager.default.temporaryDirectory.appending(path: "ani-line.mp3")
-        guard (try? mp3.write(to: url)) != nil, let file = try? AVAudioFile(forReading: url) else { return }
+        let url = FileManager.default.temporaryDirectory.appending(path: "ani-line.\(type)")
+        guard (try? audio.write(to: url)) != nil, let file = try? AVAudioFile(forReading: url) else { return }
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
         try? AVAudioSession.sharedInstance().setActive(true)
 
@@ -48,15 +49,13 @@ final class Voice {
                                                             transformType: .complexComplex, ofType: Float.self)
         else { return }
         nonisolated(unsafe) let dft = made
-        player.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
-            Self.measure(buffer, dft: dft, sampleRate: rate, into: meter)
-        }
+        player.installTap(onBus: 0, bufferSize: 1024, format: format,
+                          block: Self.tap(meter: meter, dft: dft, sampleRate: rate))
         do { try engine.start() } catch { return }
         speaking = true
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
-            player.scheduleFile(file, at: nil, completionCallbackType: .dataPlayedBack) { _ in
-                done.resume()
-            }
+            player.scheduleFile(file, at: nil, completionCallbackType: .dataPlayedBack,
+                                completionHandler: Self.ended(done))
             player.play()
         }
         stop()
@@ -88,6 +87,20 @@ final class Voice {
         mouth.e += (w * hi * 0.6 - mouth.e) * k
         mouth.i += (w * hi * 0.4 - mouth.i) * k
         return mouth
+    }
+
+    // AVFAudio calls the tap and the end of a line on its own threads: their
+    // closures are made here, outside the main actor, or Swift's isolation
+    // check stops the app when they run.
+    private nonisolated static func tap(meter: Meter, dft: vDSP.DiscreteFourierTransform<Float>,
+                                        sampleRate: Float) -> AVAudioNodeTapBlock {
+        nonisolated(unsafe) let dft = dft
+        return { buffer, _ in measure(buffer, dft: dft, sampleRate: sampleRate, into: meter) }
+    }
+
+    private nonisolated static func ended(_ done: CheckedContinuation<Void, Never>)
+        -> @Sendable (AVAudioPlayerNodeCompletionCallbackType) -> Void {
+        { _ in done.resume() }
     }
 
     /// RMS and the spectral centroid of a buffer (audio thread).
