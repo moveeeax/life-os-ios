@@ -64,6 +64,56 @@ enum Day {
 
 /// How the app writes money and the weather.
 enum Words {
+    /// The count and the form of the word that agrees with it:
+    /// "1 запись", "2 записи", "5 записей".
+    static func plural(_ n: Int, _ one: String, _ few: String, _ many: String) -> String {
+        let tens = abs(n) % 100, ones = abs(n) % 10
+        let word: String
+        if ones == 1 && tens != 11 { word = one }
+        else if (2...4).contains(ones) && !(12...14).contains(tens) { word = few }
+        else { word = many }
+        return "\(n) \(word)"
+    }
+
+    static func records(_ n: Int) -> String { plural(n, "запись", "записи", "записей") }
+    static func accounts(_ n: Int) -> String { plural(n, "счет", "счета", "счетов") }
+
+    /// "7 ч 12" for 432 minutes, "7 ч 00" for 420, "45 мин" under an hour.
+    static func duration(_ minutes: Int) -> String {
+        let m = max(minutes, 0)
+        if m < 60 { return "\(m) мин" }
+        return String(format: "%d ч %02d", m / 60, m % 60)
+    }
+
+    /// "ноябрь": the month of a date, lower case, in the nominative.
+    static func monthName(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.calendar = Day.calendar
+        f.locale = Locale(identifier: "ru_RU")
+        f.dateFormat = "LLLL"
+        return f.string(from: date).lowercased()
+    }
+
+    /// "сегодня", "вчера", else "5 нояб." for a YYYY-MM-DD day. A string
+    /// that is not a day comes back as it is. May is already short in
+    /// Russian ("мая"), so it takes no dot.
+    static func dayLabel(_ yyyymmdd: String) -> String {
+        if yyyymmdd == Day.string() { return "сегодня" }
+        if yyyymmdd == Day.string(-1) { return "вчера" }
+        let p = DateFormatter()
+        p.calendar = Day.calendar
+        p.timeZone = .current
+        p.locale = Locale(identifier: "en_US_POSIX")
+        p.dateFormat = "yyyy-MM-dd"
+        guard let date = p.date(from: yyyymmdd) else { return yyyymmdd }
+        let f = DateFormatter()
+        f.calendar = Day.calendar
+        f.timeZone = .current
+        f.locale = Locale(identifier: "ru_RU")
+        f.dateFormat = "d MMM"
+        return f.string(from: date)
+    }
+
     /// The sign of a currency the app knows, else its code.
     static func currency(_ code: String) -> String {
         switch code {

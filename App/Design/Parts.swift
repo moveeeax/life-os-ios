@@ -429,9 +429,6 @@ struct OfflineStrip: View {
 
     /// "1 запись ждет", "2 записи ждут", "5 записей ждут".
     static func waiting(_ n: Int) -> String {
-        let tens = n % 100, ones = n % 10
-        if ones == 1 && tens != 11 { return "\(n) запись ждет" }
-        if (2...4).contains(ones) && !(12...14).contains(tens) { return "\(n) записи ждут" }
-        return "\(n) записей ждут"
+        Words.plural(n, "запись ждет", "записи ждут", "записей ждут")
     }
 }
