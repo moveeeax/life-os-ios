@@ -300,7 +300,7 @@ struct SheetTests {
         #expect(m.rows[0].value == "2 400 ₸")
     }
 
-    @Test func withoutANamedAccountTheChosenOneLabelsTheAmount() async {
+    @Test func withoutANamedAccountTheSheetDoesNotGuess() async {
         let api = FakeAPI()
         api.moneyAccount = nil
         api.receipt = (5, "USD")
@@ -308,12 +308,26 @@ struct SheetTests {
         m.text = "кофе 2400"
         await m.submit()
         let id = m.rows[0].id
-        #expect(m.rows[0].accountId == "a1")      // the default: first open card
-        #expect(m.rows[0].value == "2 400 ₸")
+        // Tenge and dollar accounts are open: no account, no currency.
+        #expect(m.rows[0].accountId == nil)
+        #expect(m.rows[0].value == "2 400 счет?")
         #expect(m.rows[0].sub.contains("чек 5 $"))
         #expect(m.accounts(for: id).map(\.id) == ["a1", "usd", "cash"])
+        await m.save()
+        #expect(m.problem?.title == "Нет счета")
+        #expect(!api.paths.contains("POST money/parse/m1/accept"))
         m.setAccount("usd", for: id)
         #expect(m.rows[0].value == "2 400 $")     // same number, the booking account's currency
+        #expect(m.problem == nil)
+    }
+
+    @Test func oneCurrencyPreselectsTheAccount() {
+        let kzt = Self.accounts.filter { $0.currency == "KZT" }
+        #expect(SheetModel.preselected(Self.line(), open: kzt)?.id == "kaspi")    // the first card
+        #expect(SheetModel.preselected(Self.line(), open: Self.accounts) == nil)
+        #expect(SheetModel.preselected(Self.line(), open: []) == nil)
+        // A named open account is taken whatever the currencies.
+        #expect(SheetModel.preselected(Self.line(account: "usd"), open: Self.accounts)?.id == "usd")
     }
 
     @Test func anArchivedParsedAccountIsNone() async {
@@ -322,7 +336,7 @@ struct SheetTests {
         let m = SheetModel(kind: .spend, mode: .empty, shell: shellWithAccounts(), parse: api.parse, after: { _ in })
         m.text = "кофе 2400"
         await m.submit()
-        #expect(m.rows[0].accountId == "a1")
+        #expect(m.rows[0].accountId == nil)
         #expect(m.accounts(for: m.rows[0].id).count == 3)
     }
 

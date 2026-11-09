@@ -228,6 +228,9 @@ final class SheetModel {
         return Self.choices(row.locked ? row.currency : nil, shell.money.openAccounts)
     }
 
+    /// The amount's currency is known only through an account; without one
+    /// the sheet does not guess.
+    ///
     /// The account the parse named, when it is one of the open accounts.
     /// `amount` is in that account's currency (the server's parse prompt,
     /// life-os-cpp deploy/money-llm-configmap.yaml, rule 3); the receipt's
@@ -235,6 +238,16 @@ final class SheetModel {
     /// archived or unknown account counts as none.
     nonisolated static func parsedAccount(_ line: MoneyParseLine, open: [MoneyAccount]) -> MoneyAccount? {
         line.accountId.flatMap { id in open.first { $0.id == id } }
+    }
+
+    /// The account a money row starts with: the one the parse named, else
+    /// the first open card (or first open account) only when all open
+    /// accounts share one currency, since then the amount's currency is
+    /// known anyway. Otherwise none, and "Записать" asks for one.
+    nonisolated static func preselected(_ line: MoneyParseLine, open: [MoneyAccount]) -> MoneyAccount? {
+        if let named = parsedAccount(line, open: open) { return named }
+        guard Set(open.map(\.currency)).count == 1 else { return nil }
+        return open.first { $0.kind == "card" } ?? open.first
     }
 
     /// The open accounts in a currency (all of them when it is unknown);
@@ -287,10 +300,10 @@ final class SheetModel {
         for (i, line) in job.lines.enumerated() {
             let id = "money-\(i)"
             moneyLines[id] = line
-            let named = Self.parsedAccount(line, open: shell.money.openAccounts)
-            let account = named?.id ?? shell.money.defaultAccount?.id
-            rows.append(moneyRow(id, line, account: account, category: line.categoryId, on: true,
-                                 locked: named != nil))
+            let open = shell.money.openAccounts
+            let named = Self.parsedAccount(line, open: open)
+            rows.append(moneyRow(id, line, account: Self.preselected(line, open: open)?.id,
+                                 category: line.categoryId, on: true, locked: named != nil))
         }
     }
 
@@ -301,7 +314,7 @@ final class SheetModel {
             let id = "task-\(i)"
             taskLines[id] = line
             rows.append(Proposal(id: id, kind: .task, tint: Kind.task.tint, title: "Задача · " + line.title,
-                                 sub: line.due.map(Words.dayLabel) ?? "без срока", value: ""))
+                                 sub: line.due.map { Words.dayLabel($0) } ?? "без срока", value: ""))
         }
     }
 
@@ -344,7 +357,9 @@ final class SheetModel {
         if let a = line.receiptAmount, let c = line.receiptCurrency {
             sub += " · чек " + MoneyModel.money(a, c)
         }
-        let amount = MoneyModel.money(line.amount, currency ?? "").trimmingCharacters(in: .whitespaces)
+        // No account yet: the number without a currency sign.
+        let amount = currency.map { MoneyModel.money(line.amount, $0) }
+            ?? MoneyModel.money(line.amount, "").trimmingCharacters(in: .whitespaces) + " счет?"
         return Proposal(id: id, kind: .spend, tint: Kind.spend.tint, title: title, sub: sub,
                         value: (line.type == "income" ? "+" : "") + amount,
                         on: on, accountId: account, categoryId: category, currency: currency, locked: locked)

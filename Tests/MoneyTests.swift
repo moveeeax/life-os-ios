@@ -149,6 +149,21 @@ private let txToday = txs[0]
         #expect(line == "Сегодня трат нет · вчера 8 400 ₸")
     }
 
+    @Test func pendingRowsWaitOutsideTheLine() {
+        let pending = try! Wire.decode([MoneyTransaction].self, from: Data("""
+        {"data": [\(tx("p1", "expense", "2026-11-09", "15:00", "a-kaspi", "KZT", 5000, "c-cafe",
+                       name: "Ресторан", status: "pending"))]}
+        """.utf8))
+        // Only posted spending counts in the line.
+        #expect(MoneyModel.todayLine(txs + pending, today: "2026-11-09", yesterday: "2026-11-08")
+            == "Сегодня 8 400 ₸ · вчера 12 900 ₸ и 24 $")
+        #expect(MoneyModel.todayLine(pending, today: "2026-11-09", yesterday: "2026-11-08") == nil)
+        let row = MoneyModel.row(pending[0], cats: cats, accounts: accounts, today: "2026-11-09", yesterday: "2026-11-08")
+        #expect(row.subtitle == "Ресторан · ждет")
+        #expect(MoneyModel.row(txToday, cats: cats, accounts: accounts, today: "2026-11-09",
+                               yesterday: "2026-11-08").subtitle == "Coffee Boom")
+    }
+
     @Test func rowWords() {
         let row = MoneyModel.row(txToday, cats: cats, accounts: accounts, today: "2026-11-09", yesterday: "2026-11-08")
         #expect(row.leading == "13:20")

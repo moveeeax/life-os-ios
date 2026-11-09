@@ -119,12 +119,6 @@ final class MoneyModel {
     /// The accounts a line can go to: not archived.
     var openAccounts: [MoneyAccount] { accounts.filter { !$0.archived } }
 
-    /// Where a line without an account goes: the first open card account,
-    /// else the first open one.
-    var defaultAccount: MoneyAccount? {
-        openAccounts.first { $0.kind == "card" } ?? openAccounts.first
-    }
-
     /// The open categories of a kind (expense or income).
     func categories(of kind: String) -> [MoneyCategory] {
         categoryList.filter { $0.kind == kind && !$0.archived }
@@ -214,10 +208,11 @@ final class MoneyModel {
         }
     }
 
-    /// "Сегодня 8 400 ₸ · вчера 12 900 ₸ и 24 $": the expenses of the two
-    /// days, each currency on its own; nil when both are quiet.
+    /// "Сегодня 8 400 ₸ · вчера 12 900 ₸ и 24 $": the posted expenses of
+    /// the two days, each currency on its own; nil when both are quiet. A
+    /// pending row (a bank's hold, not confirmed yet) is left out.
     nonisolated static func todayLine(_ txs: [MoneyTransaction], today: String, yesterday: String) -> String? {
-        let spent = txs.filter { $0.type == "expense" }
+        let spent = txs.filter { $0.type == "expense" && $0.status == "posted" }
         // The currency used most often comes first.
         let uses = Dictionary(grouping: spent, by: \.currency).mapValues(\.count)
         func day(_ date: String) -> String? {
@@ -233,7 +228,8 @@ final class MoneyModel {
         return y.map { head + " · вчера " + $0 } ?? head
     }
 
-    /// A row in words: when, category and account, the merchant, the amount.
+    /// A row in words: when, category and account, the merchant (with
+    /// "ждет" for a pending row), the amount.
     nonisolated static func row(_ tx: MoneyTransaction, cats: [MoneyCategory], accounts: [MoneyAccount],
                                 today: String, yesterday: String) -> Tx {
         let leading: String
@@ -243,8 +239,9 @@ final class MoneyModel {
         let category = tx.categoryId.flatMap { id in cats.first { $0.id == id }?.name } ?? "Без категории"
         let title = accounts.first { $0.id == tx.accountId }.map { category + " · " + $0.name } ?? category
         let income = tx.type == "income"
+        let who = tx.merchant.isEmpty ? tx.name : tx.merchant
         return Tx(id: tx.id, leading: leading, title: title,
-                  subtitle: tx.merchant.isEmpty ? tx.name : tx.merchant,
+                  subtitle: tx.status == "pending" ? (who.isEmpty ? "ждет" : who + " · ждет") : who,
                   value: (income ? "+" : "") + money(tx.amount, tx.currency), income: income)
     }
 
