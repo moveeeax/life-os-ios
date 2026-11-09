@@ -3,7 +3,7 @@ import RealityKit
 import simd
 
 /// A clip sampled by tools/export-clip.mts: per frame, a local rotation per MMD
-/// bone (x, y, z, w) and the センター offset, in three.js's frame and MMD units.
+/// bone (x, y, z, w) and the Center offset, in three.js's frame and MMD units.
 struct Clip: Decodable {
     let name: String
     let fps: Double
@@ -40,7 +40,7 @@ struct Clip: Decodable {
     }
 }
 
-/// Local rotations of MMD bones against an identity rest, and the センター offset.
+/// Local rotations of MMD bones against an identity rest, and the Center offset.
 struct Pose {
     var rotations: [String: simd_quatf] = [:]
     var offset: SIMD3<Float> = .zero
@@ -71,21 +71,13 @@ final class Rig {
     // The joints keep Blender's Z-up frame (the export turns only the root):
     // three's (x, y, z) is the skeleton's (x, -z, y), a quarter turn about x.
     private static let frame = simd_quatf(angle: .pi / 2, axis: [1, 0, 0])
-    // Leg bones whose turn the skinned D bones copy (engine.ts: LEG).
-    private static let legs = ["左足", "右足", "左ひざ", "右ひざ", "左足首", "右足首"]
-
-    /// A PMX bone name as USD has it: a prim name allows no '-' or '.', the
-    /// export writes '_' for them (P1-Skirt_0_0 is P1_Skirt_0_0).
-    static func usdName(_ name: String) -> String {
-        String(name.map { $0.isLetter || $0.isNumber || $0 == "_" ? $0 : "_" })
-    }
 
     static func toSkeleton(_ v: SIMD3<Float>) -> SIMD3<Float> { frame.act(v) }
     static func toSite(_ v: SIMD3<Float>) -> SIMD3<Float> { frame.inverse.act(v) }
 
     let model: ModelEntity
-    /// Joint names without their paths (USD names), their parents and their
-    /// rest transforms.
+    /// Joint names without their paths (the app's names, Bones.swift), their
+    /// parents and their rest transforms.
     let names: [String]
     let parents: [Int?]
     let rest: [Transform]
@@ -116,24 +108,24 @@ final class Rig {
         self.restWorld = paths.indices.map(restWorld)
     }
 
-    /// The joint of a PMX bone.
-    func joint(_ pmxName: String) -> Int? { index[Self.usdName(pmxName)] }
+    /// The joint of a bone.
+    func joint(_ name: String) -> Int? { index[name] }
 
     /// The joints' local transforms for a site pose.
     func locals(for pose: Pose) -> [Transform] {
         var local = pose.rotations
-        // 腰キャンセル: the legs keep their own turn whatever the waist does.
-        if let waist = local["腰"] {
-            local["腰キャンセル左"] = waist.inverse
-            local["腰キャンセル右"] = waist.inverse
+        // The waist's cancels: the legs keep their own turn whatever the waist does.
+        if let waist = local[Bone.waist] {
+            for side in Side.allCases { local[Bone.waistCancel(side)] = waist.inverse }
         }
-        for leg in Self.legs { local[leg + "D"] = local[leg] }
-        // Twist bones 腕捩1-3, 手捩1-3 take 0.25, 0.5, 0.75 of their parent twist.
-        for side in ["左", "右"] {
-            for twist in ["腕捩", "手捩"] {
-                guard let q = local[side + twist] else { continue }
+        // The skin hangs on the D copies of the leg chain (engine.ts: LEG).
+        for (plain, skinned) in Bone.legChain { local[skinned] = local[plain] }
+        // Twist bones 1-3 take 0.25, 0.5, 0.75 of their plain twist.
+        for side in Side.allCases {
+            for twist in [Bone.armTwist, Bone.wristTwist] {
+                guard let q = local[twist(side, nil)] else { continue }
                 for n in 1...3 {
-                    local[side + twist + "\(n)"] = simd_slerp(Self.identity, q, Float(n) * 0.25)
+                    local[twist(side, n)] = simd_slerp(Self.identity, q, Float(n) * 0.25)
                 }
             }
         }
@@ -147,7 +139,7 @@ final class Rig {
                 let turn = Self.frame * q * Self.frame.inverse
                 transforms[i].rotation = parentRest.inverse * turn * restWorld[i]
             }
-            if names[i] == "センター" {
+            if names[i] == Bone.center {
                 transforms[i].translation += parentRest.inverse.act(Self.toSkeleton(pose.offset * Self.scale))
             }
         }

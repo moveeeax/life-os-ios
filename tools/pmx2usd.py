@@ -1,4 +1,4 @@
-import bpy, os, sys, addon_utils
+import bpy, os, re, sys, addon_utils
 args = sys.argv[sys.argv.index('--')+1:]
 src, dst = args[:2]
 clothes = args[2] if len(args) > 2 else None
@@ -227,6 +227,38 @@ for mat in bpy.data.materials:
 # The body's own lingerie is never shown: she wears the dress over it.
 drop_faces(meshes[0], lambda mat: mat and mat.name == 'Lingerie')
 print('lingerie removed, vertices', len(meshes[0].data.vertices))
+
+# The app's names (tools/pmx.py ident): English for the Japanese MMD names,
+# letters, digits and '_' only. Renaming a bone renames the vertex groups
+# that follow it, in the body and the dress alike.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import pmx as _pmx
+app = _pmx.names(src)
+helper = re.compile(r'^(_dummy_|_shadow_)(.+)$')
+
+
+def app_name(name):
+    m = helper.match(name)
+    if m:
+        return m.group(1) + app.get(m.group(2), _pmx.ident(m.group(2)))
+    return app.get(name, _pmx.ident(name))
+
+
+for b in arm[0].data.bones:
+    b.name = app_name(b.name)
+for m in [o for o in bpy.data.objects if o.type == 'MESH']:
+    for g in m.vertex_groups:
+        if not m.parent or g.name not in m.parent.data.bones:
+            g.name = app_name(g.name)
+    if m.data.shape_keys:
+        for k in m.data.shape_keys.key_blocks[1:]:
+            k.name = app_name(k.name)
+    bones = m.parent.data.bones if m.parent and m.parent.type == 'ARMATURE' else []
+    stray = [g.name for g in m.vertex_groups if bones and g.name not in bones and not g.name.startswith('mmd_')]
+    print('names', m.name, 'groups without a bone', stray,
+          'non-ascii', [n for n in [g.name for g in m.vertex_groups] +
+                        ([k.name for k in m.data.shape_keys.key_blocks] if m.data.shape_keys else [])
+                        if re.search(r'[^\x00-\x7f]', n)])
 
 bpy.ops.wm.usd_export(filepath=dst, export_animation=False, export_armatures=True,
     export_shapekeys=True, export_materials=True, export_textures_mode='NEW', relative_paths=True,

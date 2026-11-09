@@ -37,6 +37,12 @@ struct AniView: View {
                     status = "No skeleton on the model"
                     return
                 }
+                // Every name the code asks for, against the model (Bones.swift).
+                let missing = Bone.required.filter { rig.joint($0) == nil } + (face == nil ? [Shape.blink] : [])
+                guard missing.isEmpty else {
+                    status = "Not in the model: " + missing.joined(separator: ", ")
+                    return
+                }
                 guard let life = Life() else {
                     status = "No skeleton data: Resources/rig.json missing"
                     return
@@ -141,7 +147,7 @@ final class Spin {
     }
 }
 
-/// The face's blend shapes by name (まばたき, mouthSmileLeft...), on the mesh
+/// The face's blend shapes by name (Blink, mouthSmileLeft...), on the mesh
 /// that has them.
 @MainActor
 final class Face {
@@ -155,7 +161,7 @@ final class Face {
             let component = BlendShapeWeightsComponent(
                 weightsMapping: BlendShapeWeightsMapping(meshResource: mesh))
             let set = component.weightSet
-            guard let shape = set.indices.first(where: { set[$0].weightNames.contains("まばたき") }) else { continue }
+            guard let shape = set.indices.first(where: { set[$0].weightNames.contains(Shape.blink) }) else { continue }
             model.components.set(component)
             self.model = model
             self.shape = shape

@@ -11,8 +11,12 @@ OUT=$ROOT/Resources/Clips
 rm -rf "$OUT"
 mkdir -p "$OUT"
 python3 -I "$ROOT/tools/pmx.py" bones "$PMX" > "$ROOT/build/bones.json"
+python3 -I "$ROOT/tools/pmx.py" names "$PMX" > "$ROOT/build/names.json"
 
-clip() { node "$ROOT/tools/export-clip.mts" "$ROOT/build/bones.json" "$2" "$OUT/$1.json" "$1" 2>&1 | grep -v deprecated; }
+clip() {
+  node "$ROOT/tools/export-clip.mts" "$ROOT/build/bones.json" "$ROOT/build/names.json" \
+    "$2" "$OUT/$1.json" "$1" 2>&1 | grep -v deprecated
+}
 
 clip greet VRMA_02
 EMOTES="show:VRMA_01 peace:VRMA_03 spin:VRMA_05 pose:VRMA_06 shoot:VRMA_04 idle_happy:mixamo/idle_happy idle_cat:mixamo/idle_cat wave:mixamo/wave"

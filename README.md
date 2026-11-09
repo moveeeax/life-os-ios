@@ -19,6 +19,17 @@ open LifeOS.xcodeproj
 The model is not committed: `build-model.sh` fetches the body (`v2/Ani.pmx`)
 and the dress (`clothes/Ani.pmx`) and converts them through Blender to USDZ.
 
+## Names
+
+The app knows no Japanese: `tools/pmx.py ident` gives every bone and morph
+the model's own English name with the spaces dropped, letters, digits and '_'
+only (上半身2 is UpperBody2, 左腕捩1 is ArmTwist1_L, まばたき is Blink,
+P1-Skirt_0_0 is P1_Skirt_0_0). The conversion renames the bones, the vertex
+groups and the shape keys; the clip export writes its tracks under the same
+names; `App/Bones.swift` holds every name the code uses, checked against the
+model at start. The PMX and VMD files in the bucket and the site keep the MMD
+names.
+
 ## Conversion
 
 - The body keeps its 676-joint skeleton and 71 morphs as USD blend shapes.
@@ -40,11 +51,11 @@ and the dress (`clothes/Ani.pmx`) and converts them through Blender to USDZ.
 
 `tools/export-clip.mts` runs the site's own loaders (`motion.ts` in life-os-cpp)
 in Node and samples a clip at 30 fps: a local rotation per MMD bone and the
-センター offset. `App/Motion.swift` puts them on the skeleton: the joints keep
+Center offset. `App/Motion.swift` puts them on the skeleton: the joints keep
 Blender's Z-up frame and their own rest orientations, so each rotation is turned
 into that frame and wrapped in the rest rotations of the joint and its parent.
-Like the site's engine it cancels the waist on 腰キャンセル, copies the legs to
-the D bones and shares the twist on 腕捩/手捩 1-3.
+Like the site's engine it cancels the waist on WaistCancel_L/R, copies the legs to
+the D bones and shares the twist on ArmTwist/WristTwist 1-3.
 
 `tools/build-clips.sh` exports the site's set: the greeting, the eight emotes
 and the calm pool of poses (`poses.ts`); a pose held still is stored as one
@@ -55,7 +66,7 @@ frame.
 `App/Life.swift` ports the engine's frame in the site's own frame (MMD bones
 at identity, bind positions from `Resources/rig.json`), with forward
 kinematics over it: the weight from one leg to the other every 4-9 s, breath in
-the chest and shoulders, the feet by two-bone IK to their 足ＩＫ targets, the
+the chest and shoulders, the feet by two-bone IK to their LegIK targets, the
 arms by two-bone IK to the skirt's flare and pushed out of the body's capsules
 (`reach`), the head's sway, blinks and a soft smile. Every 8-20 s an emote or a
 calm pose fades in over it, and while it plays she is grounded on her lowest

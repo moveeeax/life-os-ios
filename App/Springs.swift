@@ -27,11 +27,11 @@ final class Springs {
     private static let maxTurn: Float = 0.6
     private static let identity = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
 
-    // Tested on PMX names (P1-Skirt_0_0), as on the site.
+    // By name, as on the site (P1-Skirt there, P1_Skirt in the app's names).
     private static let groups: [(name: String, test: (String) -> Bool, settings: Settings)] = [
-        ("p1", { $0.hasPrefix("P1-Skirt") },
+        ("p1", { $0.hasPrefix("P1_Skirt") },
          Settings(stiffness: 0.6, gravity: 1.2, drag: 0.6, radius: 0.25, wind: 0.05, follow: 0.5)),
-        ("p2", { $0.hasPrefix("P2-Skirt") },
+        ("p2", { $0.hasPrefix("P2_Skirt") },
          Settings(stiffness: 3, gravity: 0.2, drag: 0.7, radius: 0.1, wind: 0.03, follow: 0.8)),
         ("hair", { $0.hasPrefix("Hair") },
          Settings(stiffness: 0.9, gravity: 0.6, drag: 0.55, radius: 0.3, wind: 0.12)),
@@ -41,22 +41,19 @@ final class Springs {
 
     // Colliders: joint, optional second joint for a capsule, radius in model units.
     private static let colliderSpecs: [(String, String?, Float)] = [
-        ("下半身", nil, 1.5),
-        ("Buttock_L", nil, 1.2),
-        ("Buttock_R", nil, 1.2),
-        ("左足D", "左ひざD", 1.15),
-        ("右足D", "右ひざD", 1.15),
-        ("左ひざD", "左足首D", 0.7),
-        ("右ひざD", "右足首D", 0.7),
-        ("上半身", "首", 1.5),
-        ("左腕", "左ひじ", 0.45),
-        ("右腕", "右ひじ", 0.45),
-        ("左ひじ", "左手首", 0.38),
-        ("右ひじ", "右手首", 0.38),
-        ("左手首", "左中指１", 0.45),
-        ("右手首", "右中指１", 0.45),
-        ("頭", nil, 1.4),
-    ]
+        (Bone.lowerBody, nil, 1.5),
+        (Bone.upperBody, Bone.neck, 1.5),
+        (Bone.head, nil, 1.4),
+    ] + Side.allCases.flatMap { s -> [(String, String?, Float)] in
+        [
+            (Bone.buttock(s), nil, 1.2),
+            (Bone.legD(s), Bone.kneeD(s), 1.15),
+            (Bone.kneeD(s), Bone.ankleD(s), 0.7),
+            (Bone.arm(s), Bone.elbow(s), 0.45),
+            (Bone.elbow(s), Bone.wrist(s), 0.38),
+            (Bone.wrist(s), Bone.middle1(s), 0.45),
+        ]
+    }
     // The skull sits behind the face, so the fringe is not pushed over it.
     private static let headUp = Rig.toSkeleton(SIMD3(0, 1.2, -0.35)) * Rig.scale
 
@@ -136,10 +133,7 @@ final class Springs {
 
     init?(rig: Rig, physical: Set<String>) {
         self.rig = rig
-        // The PMX name of each joint, where the PMX lists it.
-        var pmx = rig.names
-        for name in physical { if let i = rig.joint(name) { pmx[i] = name } }
-        let names = pmx
+        let names = rig.names
         var children = [[Int]](repeating: [], count: names.count)
         for (i, p) in rig.parents.enumerated() {
             if let p { children[p].append(i) }
@@ -166,7 +160,7 @@ final class Springs {
             guard let ia = rig.joint(a) else { return nil }
             return (ia, b.flatMap { rig.joint($0) }, r * Rig.scale)
         }
-        head = rig.joint("頭")
+        head = rig.joint(Bone.head)
 
         // Calibrate in the bind pose, unturned.
         begin(locals: rig.rest, yaw: 0)
@@ -214,8 +208,8 @@ final class Springs {
     /// A front skirt panel near a thigh turns its rest direction with that
     /// thigh, so a leg swinging forward carries the panel instead of slitting it.
     private func makeLeads() {
-        guard let hips = rig.joint("下半身"),
-              let left = rig.joint("左足D"), let right = rig.joint("右足D") else { return }
+        guard let hips = rig.joint(Bone.lowerBody),
+              let left = rig.joint(Bone.legD(.left)), let right = rig.joint(Bone.legD(.right)) else { return }
         legs = [
             Leg(thigh: left, hips: hips, a: [1.16, 12.65, -0.11], b: [0.91, 7.26, -0.13], r: 1.15),
             Leg(thigh: right, hips: hips, a: [-1.16, 12.65, -0.11], b: [-0.91, 7.26, -0.13], r: 1.15),

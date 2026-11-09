@@ -2,6 +2,7 @@
 
 python3 -I tools/pmx.py textures Ani.pmx   -> one texture path per line
 python3 -I tools/pmx.py bones Ani.pmx      -> JSON [{name, parent, pos, grant, physical}]
+python3 -I tools/pmx.py names Ani.pmx      -> JSON {PMX name: app name} (see ident)
 python3 -I tools/pmx.py rig body.pmx lender.pmx...
                                            -> JSON {physical, bones}: the body's bones with a
                                               rigid body in any of the files, by index, as the
@@ -12,8 +13,27 @@ Bone positions are given as three.js's MMDLoader has them (z negated, MMD units)
 the frame the site's clips are sampled in.
 """
 import json
+import re
 import struct
 import sys
+
+_JAPANESE = re.compile(r'[^\x00-\x7f]')
+
+
+def ident(name, name_en=''):
+    """The name Ani's bones and morphs go by in the app: a Japanese MMD name
+    becomes the model's own English name with the spaces dropped (上半身2 is
+    UpperBody2, 左腕捩1 is ArmTwist1_L); every name keeps only letters, digits
+    and '_' (P1-Skirt_0_0 is P1_Skirt_0_0), as a USD prim name must."""
+    if _JAPANESE.search(name) and name_en.strip():
+        name = name_en.replace(' ', '')
+    return re.sub(r'[^A-Za-z0-9_]', '_', name)
+
+
+def names(path):
+    """{PMX name: app name} for the bones and morphs of a PMX."""
+    _, _, bones, _, morphs = read(path)
+    return {x['name']: ident(x['name'], x['name_en']) for x in bones + morphs}
 
 
 class Reader:
@@ -82,7 +102,7 @@ def read(path):
 
     bones = []
     for _ in range(r.take('i')):
-        name = text(); text()
+        name = text(); name_en = text()
         x, y, z = r.take('3f')
         parent = bone()
         r.skip(4)
@@ -100,11 +120,14 @@ def read(path):
             for _ in range(r.take('i')):
                 bone()
                 if r.take('B'): r.skip(24)
-        bones.append({'name': name, 'parent': parent, 'pos': [x, y, -z], 'grant': grant})
+        bones.append({'name': name, 'name_en': name_en, 'parent': parent, 'pos': [x, y, -z], 'grant': grant})
 
     morph_size, rigid_size = g[6], g[7]
+    morphs = []
     for _ in range(r.take('i')):
-        text(); text(); r.skip(1)
+        morph_name, morph_en = text(), text()
+        morphs.append({'name': morph_name, 'name_en': morph_en})
+        r.skip(1)
         kind = r.take('B')
         item = {0: morph_size + 4, 1: vsize + 12, 2: bsize + 28, 8: msize + 113,
                 9: morph_size + 4, 10: rigid_size + 25}.get(kind, vsize + 16)
@@ -124,19 +147,24 @@ def read(path):
             physical.append(bones[b]['name'])
     for b in bones:
         b['physical'] = b['name'] in physical
-    return model, textures, bones, materials
+    return model, textures, bones, materials, morphs
 
 
 if __name__ == '__main__':
     what, path = sys.argv[1:3]
-    model, textures, bones, materials = read(path)
-    if what == 'rig':
+    model, textures, bones, materials, morphs = read(path)
+    if what == 'names':
+        json.dump(names(path), sys.stdout, ensure_ascii=False)
+    elif what == 'rig':
         moving = {i for i, b in enumerate(bones) if b['physical']}
         for lender in sys.argv[3:]:
             moving |= {i for i, b in enumerate(read(lender)[2]) if b['physical']}
-        json.dump({'physical': [bones[i]['name'] for i in sorted(moving)],
-                   'bones': [{'name': b['name'], 'parent': b['parent'], 'pos': b['pos']} for b in bones]},
+        app = [ident(b['name'], b['name_en']) for b in bones]
+        json.dump({'physical': [app[i] for i in sorted(moving)],
+                   'bones': [{'name': app[i], 'parent': b['parent'], 'pos': b['pos']} for i, b in enumerate(bones)]},
                   sys.stdout, ensure_ascii=False)
+    elif what == 'morphs':
+        json.dump(morphs, sys.stdout, ensure_ascii=False)
     elif what == 'materials':
         json.dump(materials, sys.stdout, ensure_ascii=False)
     elif what == 'textures':

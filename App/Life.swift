@@ -29,7 +29,7 @@ struct SiteSkeleton {
 }
 
 /// Forward kinematics over a site pose, with the engine's own rules: the
-/// waist cancelled on 腰キャンセル, the legs copied to their D bones.
+/// waist cancelled on WaistCancel_L/R, the legs copied to their D bones.
 struct Kinematics {
     let skeleton: SiteSkeleton
     var rotations: [String: simd_quatf] = [:]
@@ -48,11 +48,11 @@ struct Kinematics {
     }
 
     func local(_ name: String) -> simd_quatf {
-        if name == "腰キャンセル左" || name == "腰キャンセル右" {
-            return (rotations["腰"] ?? Life.identity).inverse
+        if Life.cancels.contains(name) {
+            return (rotations[Bone.waist] ?? Life.identity).inverse
         }
-        if name.hasSuffix("D"), Life.legs.contains(String(name.dropLast())) {
-            return rotations[String(name.dropLast())] ?? Life.identity
+        if let plain = Life.plainOf[name] {
+            return rotations[plain] ?? Life.identity
         }
         return rotations[name] ?? Life.identity
     }
@@ -76,7 +76,7 @@ struct Kinematics {
         if let q = wq[i] { return (q, wp[i]) }
         let p = skeleton.parents[i]
         var offset = skeleton.bind[i] - (p >= 0 ? skeleton.bind[p] : .zero)
-        if skeleton.names[i] == "センター" { offset += center }
+        if skeleton.names[i] == Bone.center { offset += center }
         let parent = p >= 0 ? world(p) : (Life.identity, .zero)
         let q = parent.q * local(skeleton.names[i])
         let pos = parent.p + parent.q.act(offset)
@@ -96,7 +96,10 @@ struct Kinematics {
 @MainActor
 final class Life {
     nonisolated static let identity = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
-    nonisolated static let legs: Set<String> = ["左足", "右足", "左ひざ", "右ひざ", "左足首", "右足首"]
+    nonisolated static let cancels: Set<String> = Set(Side.allCases.map(Bone.waistCancel))
+    /// A skinned leg bone's plain one: LegD_L -> Leg_L.
+    nonisolated static let plainOf: [String: String] = Dictionary(
+        uniqueKeysWithValues: Bone.legChain.map { ($0.skinned, $0.plain) })
 
     private struct ArmAxes {
         let arm: SIMD3<Float>
@@ -128,7 +131,7 @@ final class Life {
 
     private let skeleton: SiteSkeleton
     private var fk: Kinematics
-    private var axes: [String: ArmAxes] = [:]
+    private var axes: [Side: ArmAxes] = [:]
     private var body: [Capsule]
     private let index: Index?
     private var clips: [String: Clip] = [:]
@@ -154,8 +157,8 @@ final class Life {
             .flatMap { try? JSONDecoder().decode(Index.self, from: $0) }
 
         // Arm axes from the bind pose: the elbow flexes about forearm x forward.
-        for side in ["左", "右"] {
-            let s = skeleton.at(side + "腕"), e = skeleton.at(side + "ひじ"), h = skeleton.at(side + "手首")
+        for side in Side.allCases {
+            let s = skeleton.at(Bone.arm(side)), e = skeleton.at(Bone.elbow(side)), h = skeleton.at(Bone.wrist(side))
             axes[side] = ArmAxes(
                 arm: simd_normalize(e - s),
                 flex: simd_normalize(simd_cross(simd_normalize(h - e), [0, 0, 1])),
@@ -164,13 +167,13 @@ final class Life {
         }
         // The body as capsules for the arms (engine.ts, BODY).
         body = [
-            Capsule(a: ("左足D", [1.16, 12.65, -0.11]), b: ("左ひざD", [0.91, 7.26, -0.13]), r: 1.2),
-            Capsule(a: ("右足D", [-1.16, 12.65, -0.11]), b: ("右ひざD", [-0.91, 7.26, -0.13]), r: 1.2),
-            Capsule(a: ("左ひざD", [0.91, 7.26, -0.13]), b: ("左足首D", [0.79, 1.71, -0.68]), r: 0.8),
-            Capsule(a: ("右ひざD", [-0.91, 7.26, -0.13]), b: ("右足首D", [-0.79, 1.71, -0.68]), r: 0.8),
-            Capsule(a: ("下半身", [-1.0, 12.9, -0.15]), b: ("下半身", [1.0, 12.9, -0.15]), r: 1.5),
-            Capsule(a: ("上半身", [0, 14.3, 0]), b: ("上半身2", [0, 16.6, 0.1]), r: 1.35),
-            Capsule(a: ("上半身2", [0, 16.6, 0.1]), b: ("首", [0, 18.2, -0.5]), r: 1.4),
+            Capsule(a: (Bone.legD(.left), [1.16, 12.65, -0.11]), b: (Bone.kneeD(.left), [0.91, 7.26, -0.13]), r: 1.2),
+            Capsule(a: (Bone.legD(.right), [-1.16, 12.65, -0.11]), b: (Bone.kneeD(.right), [-0.91, 7.26, -0.13]), r: 1.2),
+            Capsule(a: (Bone.kneeD(.left), [0.91, 7.26, -0.13]), b: (Bone.ankleD(.left), [0.79, 1.71, -0.68]), r: 0.8),
+            Capsule(a: (Bone.kneeD(.right), [-0.91, 7.26, -0.13]), b: (Bone.ankleD(.right), [-0.79, 1.71, -0.68]), r: 0.8),
+            Capsule(a: (Bone.lowerBody, [-1.0, 12.9, -0.15]), b: (Bone.lowerBody, [1.0, 12.9, -0.15]), r: 1.5),
+            Capsule(a: (Bone.upperBody, [0, 14.3, 0]), b: (Bone.upperBody2, [0, 16.6, 0.1]), r: 1.35),
+            Capsule(a: (Bone.upperBody2, [0, 16.6, 0.1]), b: (Bone.neck, [0, 18.2, -0.5]), r: 1.4),
         ]
     }
 
@@ -196,17 +199,19 @@ final class Life {
 
         // Hips over the standing leg, a little down.
         fk.center = [wgt * 0.4, -0.18 - abs(wgt) * 0.08, 0]
-        pose("下半身", 0, 0, -wgt * 0.1)
-        pose("上半身", -0.012 * br, Float(sin(t * 0.33)) * 0.05, wgt * 0.06 + Float(sin(t * 0.5)) * 0.012)
-        pose("上半身2", -0.015 * br, 0, wgt * 0.025)
-        for (side, sg) in [("左", Float(1)), ("右", -1)] {
-            pose(side + "肩", 0, 0, sg * (0.035 * br + max(0, -sg * wgt) * 0.03))
+        pose(Bone.lowerBody, 0, 0, -wgt * 0.1)
+        pose(Bone.upperBody, -0.012 * br, Float(sin(t * 0.33)) * 0.05, wgt * 0.06 + Float(sin(t * 0.5)) * 0.012)
+        pose(Bone.upperBody2, -0.015 * br, 0, wgt * 0.025)
+        for side in Side.allCases {
+            let sg = side.sign
+            pose(Bone.shoulder(side), 0, 0, sg * (0.035 * br + max(0, -sg * wgt) * 0.03))
         }
 
         // Feet through IK: the free foot slides a little forward and in.
-        for (side, sgn) in [("左", Float(1)), ("右", -1)] {
+        for side in Side.allCases {
+            let sgn = side.sign
             let f = smooth(clamp01(sgn * -wgt))
-            let target = skeleton.at(side + "足ＩＫ") + SIMD3(-sgn * 0.25 * f, 0.25 * f, 0.55 * f)
+            let target = skeleton.at(Bone.legIK(side)) + SIMD3(-sgn * 0.25 * f, 0.25 * f, 0.55 * f)
             solveLeg(side, target: target)
         }
 
@@ -215,10 +220,11 @@ final class Life {
             body[i].pa = fk.onBone(body[i].a.0, body[i].a.1)
             body[i].pb = fk.onBone(body[i].b.0, body[i].b.1)
         }
-        let waist = fk.at("下半身")
-        for (side, sd) in [("左", Float(1)), ("右", -1)] {
-            pose(side + "手首", 0, 0, sd * 0.08)
-            let s = fk.at(side + "腕")
+        let waist = fk.at(Bone.lowerBody)
+        for side in Side.allCases {
+            let sd = side.sign
+            pose(Bone.wrist(side), 0, 0, sd * 0.08)
+            let s = fk.at(Bone.arm(side))
             let bob = Float(sin(t * 0.9 + Double(sd))) * 0.05
             var target = waist + SIMD3(sd * 2.6, -1.3 + bob, 0.9)
             var pole = s + SIMD3(sd * 2, -2, -2.5)
@@ -226,8 +232,8 @@ final class Life {
         }
 
         // Head: a slow sway over the standing leg.
-        pose("首", 0, 0, -wgt * 0.03)
-        pose("頭", Float(sin(t * 0.7)) * 0.02, 0, Float(sin(t * 0.45)) * 0.05 - wgt * 0.04)
+        pose(Bone.neck, 0, 0, -wgt * 0.03)
+        pose(Bone.head, Float(sin(t * 0.7)) * 0.02, 0, Float(sin(t * 0.45)) * 0.05 - wgt * 0.04)
 
         // A blink every three to six seconds, a soft smile.
         let d = t - blinkAt
@@ -237,7 +243,7 @@ final class Life {
         } else if d >= 0.16 {
             blinkAt = t + .random(in: 3...6)
         }
-        let face: [String: Float] = ["まばたき": blink, "mouthSmileLeft": 0.3, "mouthSmileRight": 0.3]
+        let face: [String: Float] = [Shape.blink: blink, Shape.smileLeft: 0.3, Shape.smileRight: 0.3]
 
         applyClip(dt)
         ground()
@@ -297,16 +303,16 @@ final class Life {
     // plays she is moved until her lowest point rests on the floor. Points:
     // the ankles and toes at their bind height; knees, seat, head, trunk,
     // elbows and wrists with a little flesh round them (model units).
-    private static let contacts: [(String, Float?)] = [
-        ("左足首D", nil), ("右足首D", nil), ("左足先EX", nil), ("右足先EX", nil),
-        ("左ひざD", 0.6), ("右ひざD", 0.6), ("Buttock_L", 1.0), ("Buttock_R", 1.0),
-        ("頭", 1.3), ("上半身", 1.5), ("上半身2", 1.5),
-        ("左ひじ", 0.5), ("右ひじ", 0.5), ("左手首", 0.5), ("右手首", 0.5),
-    ]
+    private static let contacts: [(String, Float?)] =
+        [(Bone.head, 1.3), (Bone.upperBody, 1.5), (Bone.upperBody2, 1.5)]
+        + Side.allCases.flatMap { s -> [(String, Float?)] in
+            [(Bone.ankleD(s), nil), (Bone.toe(s), nil), (Bone.kneeD(s), 0.6), (Bone.buttock(s), 1.0),
+             (Bone.elbow(s), 0.5), (Bone.wrist(s), 0.5)]
+        }
 
     private func ground() {
         guard let play = playing, play.w > 0.001 else { return }
-        let floor = min(skeleton.at("左足首D").y, skeleton.at("右足首D").y)
+        let floor = min(skeleton.at(Bone.ankleD(.left)).y, skeleton.at(Bone.ankleD(.right)).y)
         var low = Float.infinity
         for (name, r) in Self.contacts where skeleton.index[name] != nil {
             let h = fk.at(name).y - (r ?? (skeleton.at(name).y - floor))
@@ -374,41 +380,41 @@ final class Life {
         fk.invalidate()
     }
 
-    private func solveLeg(_ side: String, target: SIMD3<Float>) {
-        let hip = fk.at(side + "足")
-        twoBone(upper: side + "足", middle: side + "ひざ", end: side + "足首",
+    private func solveLeg(_ side: Side, target: SIMD3<Float>) {
+        let hip = fk.at(Bone.leg(side))
+        twoBone(upper: Bone.leg(side), middle: Bone.knee(side), end: Bone.ankle(side),
                 s: hip, t: target, p: hip + SIMD3(0, -5, 5), bendDir: [0, 0, -1])
         // The foot stays level, as the toe IK keeps it.
-        fk.rotations[side + "足首"] = fk.rotation(side + "ひざ").inverse
+        fk.rotations[Bone.ankle(side)] = fk.rotation(Bone.knee(side)).inverse
         fk.invalidate()
     }
 
-    private func solveArm(_ side: String, _ s: SIMD3<Float>, _ t: SIMD3<Float>, _ p: SIMD3<Float>) {
+    private func solveArm(_ side: Side, _ s: SIMD3<Float>, _ t: SIMD3<Float>, _ p: SIMD3<Float>) {
         guard let ax = axes[side] else { return }
-        fk.rotations[side + "腕捩"] = nil
-        solve(upper: side + "腕", middle: side + "ひじ", s: s, t: t, p: p,
+        fk.rotations[Bone.armTwist(side)] = nil
+        solve(upper: Bone.arm(side), middle: Bone.elbow(side), s: s, t: t, p: p,
               l1: ax.upper, l2: ax.lower, upperDir: ax.arm, flex: ax.flex, bendDir: [0, 0, 1])
     }
 
     // Arm samples: from, to, share along, radius, how much a push at the wrist
     // moves this point.
-    private static let samples: [(String, String, Float, Float, Float)] = [
-        ("ひじ", "ひじ", 0, 0.35, 0.3),
-        ("ひじ", "手首", 0.5, 0.32, 0.6),
-        ("手首", "手首", 0, 0.32, 1),
-        ("中指１", "中指１", 0, 0.33, 1),
-        ("中指３先", "中指３先", 0, 0.22, 1),
+    private static let samples: [((Side) -> String, (Side) -> String, Float, Float, Float)] = [
+        (Bone.elbow, Bone.elbow, 0, 0.35, 0.3),
+        (Bone.elbow, Bone.wrist, 0.5, 0.32, 0.6),
+        (Bone.wrist, Bone.wrist, 0, 0.32, 1),
+        (Bone.middle1, Bone.middle1, 0, 0.33, 1),
+        (Bone.middle3Tip, Bone.middle3Tip, 0, 0.22, 1),
     ]
 
     /// IK to t, then out of the body: up to six pushes along its normal.
-    private func reach(_ side: String, _ s: SIMD3<Float>, _ t: inout SIMD3<Float>, _ p: inout SIMD3<Float>) {
+    private func reach(_ side: Side, _ s: SIMD3<Float>, _ t: inout SIMD3<Float>, _ p: inout SIMD3<Float>) {
         for _ in 0..<6 {
             solveArm(side, s, t, p)
             var worst: Float = 0
             var gain: Float = 1
             var push = SIMD3<Float>.zero
             for (a, b, u, rs, g) in Self.samples {
-                let point = simd_mix(fk.at(side + a), fk.at(side + b), SIMD3(repeating: u))
+                let point = simd_mix(fk.at(a(side)), fk.at(b(side)), SIMD3(repeating: u))
                 let (depth, normal) = inside(point, rs)
                 if depth > worst {
                     worst = depth

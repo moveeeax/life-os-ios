@@ -4,7 +4,10 @@
  * JSON: per frame, a local rotation per MMD bone and the センター offset, in
  * three.js's frame and MMD units, as the site's engine would apply them.
  *
- * node tools/export-clip.mts <bones.json> <clip, e.g. mixamo/idle_happy or poses3/p1_04.vmd> <out.json> [name]
+ * node tools/export-clip.mts <bones.json> <names.json> <clip, e.g. mixamo/idle_happy or poses3/p1_04.vmd> <out.json> [name]
+ *
+ * The site's loaders work in the PMX's own (Japanese) bone names; the tracks
+ * are written under the app's names from names.json (tools/pmx.py names).
  *
  * LIFE_OS_CPP points at the life-os-cpp checkout (its frontend's node_modules
  * gives three.js); ANI_BASE at the bucket folder of Ani.
@@ -34,7 +37,8 @@ const front = join(repo, 'frontend');
 const THREE = await import(join(front, 'node_modules/three/build/three.module.js'));
 const motion = await import(join(front, 'src/pages/now/ani/motion.ts'));
 
-const [bonesPath, clipName, outPath, label] = process.argv.slice(2);
+const [bonesPath, namesPath, clipName, outPath, label] = process.argv.slice(2);
+const app: Record<string, string> = JSON.parse(readFileSync(namesPath, 'utf8'));
 type Bone = { name: string; parent: number; pos: [number, number, number] };
 const bones: Bone[] = JSON.parse(readFileSync(bonesPath, 'utf8'));
 
@@ -76,6 +80,13 @@ if (still) {
 
 writeFileSync(
   outPath,
-  JSON.stringify({ name: label ?? clipName, fps: FPS, duration: clip.duration, bones: names, rotations, offsets }),
+  JSON.stringify({
+    name: label ?? clipName,
+    fps: FPS,
+    duration: clip.duration,
+    bones: names.map((n) => app[n] ?? n),
+    rotations,
+    offsets,
+  }),
 );
 console.log(`${clipName}: ${names.length} bones, ${rotations.length} frames, ${clip.duration.toFixed(2)} s`);
