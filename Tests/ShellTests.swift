@@ -25,7 +25,7 @@ final class FakeServer {
 @MainActor func testLink(_ server: FakeServer) -> Link {
     let dir = FileManager.default.temporaryDirectory.appending(path: "link-\(UUID().uuidString)")
     let defaults = UserDefaults(suiteName: "link-\(UUID().uuidString)")!
-    return Link(call: server.call, cache: dir.appending(path: "api"), outbox: dir.appending(path: "outbox.json"),
+    return Link(call: server.call, cache: dir.appending(path: "answers.sqlite"), outbox: dir.appending(path: "outbox.json"),
                 defaults: defaults, watch: false)
 }
 
@@ -124,7 +124,8 @@ struct ShellTests {
         let link = testLink(server)
         let _: Int = try await link.get("food/day")
         server.answer = offline
-        let again: Int = try await link.get("food/day")
+        // Asked anyway (as "Повторить" does): the kept answer is the fallback.
+        let again: Int = try await link.get("food/day", fresh: true)
         #expect(again == 1)
         #expect(link.offline)
     }

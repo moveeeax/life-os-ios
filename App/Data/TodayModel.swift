@@ -69,12 +69,12 @@ final class TodayModel {
         }
     }
 
-    /// A row of the sections menu: a section without a tab, opened on the site.
+    /// A row of the sections menu: a section without a tab, opened in the app.
     struct Section: Identifiable, Equatable {
-        let id: String
-        let title: String
+        let place: Place
         let note: String
-        let url: URL
+        var id: Place { place }
+        var title: String { place.title }
     }
 
     /// The week pill: Monday to Sunday of this week.
@@ -285,18 +285,20 @@ final class TodayModel {
         return w
     }
 
-    /// The sections menu from GET today: tasks, habits, goals, trips, notes.
+    /// The sections menu from GET today: tasks (with the inbox), goals, trips
+    /// and notes.
     /// A section the digest leaves out keeps its row with an empty note.
     nonisolated static func sections(_ d: TodayDigest?) -> [Section] {
-        var tasks = "", habits = "", goals = "", travel = "", notes = ""
+        var tasks = ""
         if let t = d?.tasks {
-            tasks = "\(t.today.filter { $0.status != "done" }.count) на сегодня"
+            var parts = ["\(t.today.filter { $0.status != "done" }.count) на сегодня"]
             if t.lateCount > 0 {
-                tasks += ", " + Words.plural(t.lateCount, "просрочена", "просрочены", "просрочено")
+                parts.append(Words.plural(t.lateCount, "просрочена", "просрочены", "просрочено"))
             }
-            notes = "Входящее: \(t.inboxCount)"
+            if t.inboxCount > 0 { parts.append("входящих \(t.inboxCount)") }
+            tasks = parts.joined(separator: ", ")
         }
-        if let h = d?.habits { habits = "\(h.done) из \(h.total) сегодня" }
+        var goals = "", travel = ""
         if let g = d?.goals?.first {
             goals = g.progress.map { "\(g.title): \(Int(($0 * 100).rounded()))%" } ?? g.title
         }
@@ -305,15 +307,8 @@ final class TodayModel {
                 ? "\(trip.name) через " + Words.plural(trip.daysTo, "день", "дня", "дней")
                 : "\(trip.name): сейчас"
         }
-        return [
-            section("tasks", "Задачи", tasks), section("habits", "Привычки", habits),
-            section("goals", "Цели", goals), section("travel", "Поездки", travel),
-            section("notes", "Заметки", notes),
-        ]
-    }
-
-    nonisolated static func section(_ path: String, _ title: String, _ note: String) -> Section {
-        Section(id: path, title: title, note: note, url: URL(string: "https://life-os.tarassov.me/" + path)!)
+        return [Section(place: .tasks, note: tasks), Section(place: .goals, note: goals),
+                Section(place: .travel, note: travel), Section(place: .notes, note: "")]
     }
 
     private func fetch<T: Decodable & Sendable>(_ path: String, _ q: [String: String] = [:]) async -> T? {
@@ -377,7 +372,10 @@ final class TodayModel {
         var untimed: [Next] = []
         for e in r?.events ?? [] {
             if e.allDay {
-                untimed.append(.init(id: e.id, time: "—", title: e.title, kind: "весь день"))
+                // A stay booked twice (two calendars) is one line.
+                if !untimed.contains(where: { $0.kind == "весь день" && $0.title == e.title }) {
+                    untimed.append(.init(id: e.id, time: "—", title: e.title, kind: "весь день"))
+                }
                 continue
             }
             guard let start = Day.moment(e.start) else { continue }
@@ -429,11 +427,10 @@ extension TodayModel.Snapshot {
         habitsDone: 2, habitsTotal: 4,
         weather: "\u{2212}2°, ясно",
         sections: [
-            TodayModel.section("tasks", "Задачи", "3 на сегодня, 1 просрочена"),
-            TodayModel.section("habits", "Привычки", "2 из 4 сегодня"),
-            TodayModel.section("goals", "Цели", "AWS SAA: 64%"),
-            TodayModel.section("travel", "Поездки", "Тбилиси через 18 дней"),
-            TodayModel.section("notes", "Заметки", "Входящее: 5"),
+            .init(place: .tasks, note: "3 на сегодня, 1 просрочена, входящих 5"),
+            .init(place: .goals, note: "AWS Solutions Architect: 64%"),
+            .init(place: .travel, note: "Тбилиси через 18 дней"),
+            .init(place: .notes, note: ""),
         ])
 
 }

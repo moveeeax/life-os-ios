@@ -2,9 +2,10 @@ import Foundation
 import Network
 import Observation
 
-/// The screens' way to the API, over `LifeOS.shared`: reads with the last
-/// answer kept on disk (so a screen without network shows what it showed
-/// before), whether the network is down, and the outbox of writes.
+/// The screens' way to the API, over `LifeOS.shared`: reads through the
+/// answers kept on the phone (`AnswerStore`: a fresh one is served without
+/// the server, an old one is the fallback without network), whether the
+/// network is down, and the outbox of writes.
 ///
 /// A screen model reads with `get` and writes with `outbox.send`; it learns
 /// about a lost session through `onSignedOut` and about the outbox being sent
@@ -29,22 +30,33 @@ final class Link {
     @ObservationIgnored var onSignedOut: () -> Void = {}
 
     let call: Call
-    private let cache: Cache
+    private let store: AnswerStore
+    /// Reads on the way, by key: a second read of the same answer waits for
+    /// the first instead of asking the server again.
+    private var inflight: [String: Task<Data, Error>] = [:]
+    private let now: () -> Date
     private let defaults: UserDefaults
     private let path = NWPathMonitor()
 
-    /// The app's link: the API through `LifeOS.shared`, the cache in
+    /// The app's link: the API through `LifeOS.shared`, the answers in
     /// Caches, the outbox in Application Support. Tests pass their own.
     init(call: @escaping Call = { try await LifeOS.shared.call($0, $1, query: $2, body: $3, headers: $4) },
-         cache: URL = URL.cachesDirectory.appending(path: "api", directoryHint: .isDirectory),
+         cache: URL = URL.cachesDirectory.appending(path: "answers.sqlite"),
          outbox file: URL = URL.applicationSupportDirectory.appending(path: "outbox.json"),
-         defaults: UserDefaults = .standard, watch: Bool = true) {
+         defaults: UserDefaults = .standard, watch: Bool = true, now: @escaping () -> Date = { .now }) {
         self.call = call
-        self.cache = Cache(dir: cache)
+        self.store = AnswerStore(file: cache)
         self.defaults = defaults
+        self.now = now
         outbox = Outbox(file: file)
         outbox.link = self
+        store.prune(before: now().addingTimeInterval(-7 * 24 * 3600))
         guard watch else { return }
+        // The answers of the API were files in Caches/api before the store.
+        try? FileManager.default.removeItem(at: URL.cachesDirectory.appending(path: "api", directoryHint: .isDirectory))
+        // Every write the server takes, from the outbox or straight from a
+        // screen (the sheet, the workout, Ani's actions), marks old what it changes.
+        LifeOS.shared.onWrite = { [weak self] path in self?.touched(path) }
         path.pathUpdateHandler = { [weak self] p in
             guard p.status == .satisfied else { return }
             Task { @MainActor in self?.outbox.flush() }
@@ -52,18 +64,27 @@ final class Link {
         path.start(queue: .main)
     }
 
-    /// A read whose answer is `{data: T}`. Without network the last answer of
-    /// the same path and query comes back (and `offline` is set); without one
-    /// the error is thrown.
-    func get<T: Decodable & Sendable>(_ path: String, _ query: [String: String] = [:]) async throws -> T {
-        let key = path + "?" + query.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: "&")
+    /// A read whose answer is `{data: T}`. An answer kept on the phone and
+    /// younger than its path's `Freshness.maxAge` comes back without the
+    /// server; `fresh` asks the server anyway ("Повторить"). Without network
+    /// the last answer of the same path and query comes back however old (and
+    /// `offline` is set); without one the error is thrown.
+    func get<T: Decodable & Sendable>(_ path: String, _ query: [String: String] = [:],
+                                      fresh: Bool = false) async throws -> T {
+        let key = Self.key(path, query)
+        let kept = store.get(key)
+        if !fresh, let kept, now().timeIntervalSince(kept.at) < Freshness.maxAge(path),
+           let value = try? Wire.decode(T.self, from: kept.body) {
+            store.seen(key, at: now())
+            return value
+        }
         let started = generation
         do {
-            let body = try await call("GET", path, query, nil, [:])
+            let body = try await fetch(key, path, query)
             let value = try Wire.decode(T.self, from: body)
             // Forgotten while it was on the way: the answer is the old
             // account's and stays off the disk.
-            if started == generation { cache.put(body, for: key) }
+            if started == generation { store.put(body, key: key, path: path, at: now()) }
             reached()
             return value
         } catch let failure as LifeOS.Failure {
@@ -72,13 +93,36 @@ final class Link {
                 onSignedOut()
             case .transport, .api(500..., _, _):
                 offline = true
-                if let body = cache.get(key), let value = try? Wire.decode(T.self, from: body) { return value }
+                if let kept, let value = try? Wire.decode(T.self, from: kept.body) { return value }
             case .api:
                 break
             }
             throw failure
         }
     }
+
+    /// One trip to the server per answer: reads of the same key made while
+    /// one is on the way share it.
+    private func fetch(_ key: String, _ path: String, _ query: [String: String]) async throws -> Data {
+        if let running = inflight[key] { return try await running.value }
+        let call = self.call
+        let task = Task { try await call("GET", path, query, nil, [:]) }
+        inflight[key] = task
+        defer { inflight[key] = nil }
+        return try await task.value
+    }
+
+    nonisolated static func key(_ path: String, _ query: [String: String]) -> String {
+        path + "?" + query.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: "&")
+    }
+
+    /// The server has taken a write to `path`: the answers it changes go old.
+    func touched(_ path: String) {
+        if let paths = Freshness.touched(by: path) { store.stale(paths) } else { store.staleAll() }
+    }
+
+    /// Every kept answer goes old: the next reads ask the server.
+    func staleAll() { store.staleAll() }
 
     /// A call went through: the network is back, and what waits is sent.
     func reached() {
@@ -96,7 +140,8 @@ final class Link {
     /// Drops the cache, the outbox and whose they were.
     func forget() {
         generation += 1
-        cache.clear()
+        inflight.removeAll()
+        store.clear()
         outbox.clear()
         offline = false
         owner = nil
@@ -125,25 +170,6 @@ final class Link {
 
     nonisolated static func normalized(_ email: String) -> String {
         email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    }
-}
-
-/// Raw answers by path and query, in Caches.
-private struct Cache {
-    let dir: URL
-
-    func get(_ key: String) -> Data? { try? Data(contentsOf: file(key)) }
-
-    func put(_ data: Data, for key: String) {
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        try? data.write(to: file(key), options: .atomic)
-    }
-
-    func clear() { try? FileManager.default.removeItem(at: dir) }
-
-    private func file(_ key: String) -> URL {
-        let name = key.unicodeScalars.map { CharacterSet.alphanumerics.contains($0) ? String($0) : "_" }.joined()
-        return dir.appending(path: String(name.suffix(180)) + ".json")
     }
 }
 
@@ -184,6 +210,21 @@ enum Effect: Codable, Equatable, Sendable {
     /// Girths measured by hand on a day (POST fitness/measurements), by
     /// their API keys: waist_cm, chest_cm, hips_cm, neck_cm, arm_cm, thigh_cm.
     case measurement(date: String, values: [String: Double])
+    /// A task closed (`done`) or opened again.
+    case taskStatus(id: String, done: Bool)
+    /// A task's card edited: the fields it sends, `due` nil clears the day.
+    case taskEdit(id: String, title: String, nextStep: String, note: String, due: String?)
+    case taskDeleted(id: String)
+    /// A thought put in the inbox, under the id of its write.
+    case inboxAdded(id: String, text: String)
+    case inboxArchived(id: String)
+    /// A note written (`id` nil: a new one, shown under `tempId` until sent).
+    case noteSaved(id: String?, tempId: String, title: String, body: String, topic: String)
+    case noteDeleted(id: String)
+    /// A number goal's value on a day (one a day: a second replaces it).
+    case goalCheckin(goal: String, date: String, value: Double)
+    /// A moment written into a trip.
+    case tripMoment(trip: String, tempId: String, date: String, text: String, place: String)
 }
 
 /// Writes made in the moment: shown at once by the screen that made them,
@@ -270,6 +311,7 @@ final class Outbox {
                 // Forgotten while it was on the way: the queue is someone
                 // else's now and is not touched.
                 guard started == link.generation else { return }
+                link.touched(write.path)
                 pending.removeFirst()
                 save()
                 changed = true

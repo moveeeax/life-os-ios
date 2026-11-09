@@ -87,6 +87,13 @@ struct TodayDigest: Decodable, Sendable {
 struct Me: Decodable, Sendable {
     struct User: Decodable, Sendable {
         let email: String
+        var fullName: String?
+        var confirmed: Bool?
+
+        enum CodingKeys: String, CodingKey {
+            case email, confirmed
+            case fullName = "full_name"
+        }
     }
     let user: User
 

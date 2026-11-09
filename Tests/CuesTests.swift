@@ -75,7 +75,7 @@ private func at(_ hour: Int, _ minute: Int) -> Date {
         var t = TodayModel.Snapshot.demo; t.next = []
         var b = BodyModel.Snapshot.demo; b.sleepMinutes = 340; b.lastMeasureDate = Day.string(-1)
         let c = AniCues.cues(today: t, food: nil, body: b, money: nil, now: at(9, 0))
-        #expect(c == [Cue(id: "sleep-short", tab: .body, text: "Спал 5 ч 40. Сегодня полегче: без тяжелых подходов?",
+        #expect(c == [Cue(id: "sleep-short", tab: .body, text: "Сон 5 ч 40. Сегодня полегче: без тяжелых подходов?",
                           action: nil, kind: nil)])
     }
 
@@ -123,9 +123,9 @@ private func at(_ hour: Int, _ minute: Int) -> Date {
         #expect(AniMood.from(sleepMinutes: 340) == .sleepy)
         #expect(AniMood.from(sleepMinutes: 390) == .fine)
         #expect(AniMood.from(sleepMinutes: nil) == .fine)
-        #expect(Words.aniState(432) == "Бодрая · спал 7 ч 12")
-        #expect(Words.aniState(340) == "Сонная · спал 5 ч 40")
-        #expect(Words.aniState(390) == "В порядке · спал 6 ч 30")
+        #expect(Words.aniState(432) == "Бодрая · сон 7 ч 12")
+        #expect(Words.aniState(340) == "Сонная · сон 5 ч 40")
+        #expect(Words.aniState(390) == "В порядке · сон 6 ч 30")
         #expect(Words.aniState(nil) == "В порядке")
     }
 }

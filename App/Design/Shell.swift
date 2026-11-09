@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The four tabs; tasks, goals, trips, notes and habits open from Today and
-/// from the avatar's menu instead of a fifth "More".
+/// The four tabs; tasks, goals, trips and notes open from the avatar's menu
+/// (and tasks from Today's "Дальше") over the tab instead of a fifth "More".
 enum Tab: String, CaseIterable, Identifiable {
     case today, food, body, money
     var id: String { rawValue }
@@ -23,6 +23,28 @@ enum Tab: String, CaseIterable, Identifiable {
         case .money: "tengesign"
         }
     }
+}
+
+/// A section without a tab, opened over the tab in front with its own back.
+enum Place: String, Identifiable {
+    case tasks, goals, travel, notes, settings
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .tasks: "Задачи"
+        case .goals: "Цели"
+        case .travel: "Поездки"
+        case .notes: "Заметки"
+        case .settings: "Настройки"
+        }
+    }
+}
+
+/// A note open in its editor; `note` nil is a new one.
+struct NoteEditor: Identifiable {
+    let id = UUID()
+    let note: NoteItem?
 }
 
 /// What a screen shows besides its data.
@@ -78,6 +100,10 @@ enum Kind: String, CaseIterable, Identifiable {
 @Observable
 final class Shell {
     var tab: Tab
+    /// Tasks or notes over the tab; a tap on a tab closes it.
+    var place: Place?
+    /// The note being written.
+    var noteEditor: NoteEditor?
     /// The -load launch argument: the state every screen shows.
     let forcedLoad: Load?
     var signedIn: Bool
@@ -97,8 +123,8 @@ final class Shell {
     private(set) var chat = Chat()
     /// What her screen asked to open in the input sheet once it is down.
     var afterAni: Kind?
-    /// The -wants launch argument: the knob is Ani's (1) or not (0)
-    /// whatever the cues say.
+    /// The -wants launch argument: Ani has something to say (1) or not (0)
+    /// whatever the cues say (the dot on her avatar, her lines).
     let forcedWants: Bool?
     /// What Ani has to say now (AniCues), without the ones swiped away today.
     private(set) var cues: [Cue] = []
@@ -114,6 +140,11 @@ final class Shell {
     private(set) var body: BodyModel
     private(set) var money: MoneyModel
     private(set) var training: WorkoutModel
+    private(set) var tasks: TasksModel
+    private(set) var notes: NotesModel
+    private(set) var goals: GoalsModel
+    private(set) var travel: TravelModel
+    private(set) var settings: SettingsModel
     /// The data layer: `Link.shared` in the app, a test's own in tests.
     let link: Link
 
@@ -122,6 +153,7 @@ final class Shell {
         let d = UserDefaults.standard
         demo = d.bool(forKey: "demo")
         tab = Tab(rawValue: d.string(forKey: "tab") ?? "") ?? .today
+        place = Place(rawValue: d.string(forKey: "place") ?? "")
         forcedLoad = Load(rawValue: d.string(forKey: "load") ?? "")
         if d.object(forKey: "signedout") != nil {
             signedIn = !d.bool(forKey: "signedout")
@@ -143,6 +175,12 @@ final class Shell {
         body = BodyModel(demo: demo)
         money = MoneyModel(demo: demo)
         training = WorkoutModel(demo: demo)
+        tasks = TasksModel(demo: demo)
+        notes = NotesModel(demo: demo)
+        goals = GoalsModel(demo: demo)
+        travel = TravelModel(demo: demo)
+        settings = SettingsModel(demo: demo)
+        if d.bool(forKey: "note") { noteEditor = NoteEditor(note: d.bool(forKey: "new") ? nil : notes.notes.first) }
         if demo { cues = AniCues.demo(wants: forcedWants == true) }
         if let sheet {
             input = demo ? SheetModel.demo(sheet, kind: sheetKind, shell: self)
@@ -154,6 +192,18 @@ final class Shell {
     var load: Load {
         if let forcedLoad { return forcedLoad }
         let offline = self.offline
+        if !workout, let place {
+            let (phase, empty): (Phase, Bool) = switch place {
+            case .tasks: (tasks.phase, tasks.day.empty)
+            case .notes: (notes.phase, notes.notes.isEmpty)
+            case .goals: (goals.phase, goals.goals.isEmpty)
+            case .travel: (travel.phase, travel.day.empty)
+            case .settings: (settings.phase, false)
+            }
+            if phase == .loading { return .loading }
+            if offline { return .offline }
+            return empty ? .empty : .ready
+        }
         if !workout && tab == .today {
             if today.phase == .loading { return .loading }
             if offline { return .offline }
@@ -229,7 +279,11 @@ final class Shell {
         async let c: Void = self.body.reload()
         async let d: Void = self.money.reload()
         async let e: Void = self.reloadTraining()
-        _ = await (a, b, c, d, e)
+        async let f: Void = self.tasks.reload()
+        async let g: Void = self.notes.reload()
+        async let h: Void = self.goals.reload()
+        async let i: Void = self.travel.reload()
+        _ = await (a, b, c, d, e, f, g, h, i)
         updateCues()
     }
 
@@ -267,8 +321,10 @@ final class Shell {
         updateCues()
     }
 
-    /// The OfflineStrip's "Повторить".
+    /// The OfflineStrip's "Повторить": every screen asked from the server,
+    /// not from the answers kept on the phone.
     func retry() {
+        link.staleAll()
         Task { await refresh() }
     }
 
@@ -305,6 +361,13 @@ final class Shell {
         body = BodyModel(demo: false)
         money = MoneyModel(demo: false)
         training = WorkoutModel(demo: false)
+        tasks = TasksModel(demo: false)
+        notes = NotesModel(demo: false)
+        goals = GoalsModel(demo: false)
+        travel = TravelModel(demo: false)
+        settings = SettingsModel(demo: false)
+        place = nil
+        noteEditor = nil
         cues = []
         lastToday = nil
         chat.voice.stop()
@@ -321,8 +384,8 @@ final class Shell {
 
     // MARK: Ani
 
-    /// Ani has something to say: she takes the knob until swiped away.
-    /// On the example day only -wants 1 gives her the knob, as in the shots.
+    /// Ani has something to say: a honey dot on her avatar in the header.
+    /// On the example day only -wants 1 gives her one, as in the shots.
     var aniWants: Bool { forcedWants ?? (demo ? false : !cues.isEmpty) }
 
     /// Her line in a section; none with -wants 0.
@@ -337,10 +400,9 @@ final class Shell {
         AniMood.from(sleepMinutes: today.offset == 0 ? today.day.sleepMinutes : body.week.sleepMinutes)
     }
 
-    /// The swipe on the knob: the cue of the tab in front (else the first)
-    /// is gone until tomorrow; on the example day only from the list.
-    func dismissCue() {
-        guard let cue = AniCues.dismissTarget(cues, tab: tab) else { return }
+    /// "Скрыть" on her line: the cue is gone until tomorrow; on the example
+    /// day only from the list.
+    func dismiss(_ cue: Cue) {
         if !demo { UserDefaults.standard.set(true, forKey: Self.dismissedKey(cue.id)) }
         cues.removeAll { $0.id == cue.id }
     }
@@ -365,8 +427,13 @@ final class Shell {
 
     /// The knob for the place the user is in.
     var knob: Knob.State {
-        if aniWants && !workout { return .ani }
         if workout { return .context("Подход") }
+        switch place {
+        case .tasks: return .context("Задача")
+        case .notes: return .context("Заметка")
+        case .goals, .travel, .settings: return .plus
+        case nil: break
+        }
         switch tab {
         case .today: return .plus
         case .food: return .context(FoodModel.meal(at: hour).title)
@@ -378,13 +445,17 @@ final class Shell {
     /// What a tap on the knob does here.
     func tapKnob() {
         switch knob {
-        case .ani: ani = true
         case .plus: open(.auto)
         case .context:
             if workout {
                 // The next set of the exercise at hand, as offered.
                 if let current = training.current { training.logNext(exercise: current) }
                 return
+            }
+            switch place {
+            case .tasks: open(.task); return
+            case .notes: noteEditor = NoteEditor(note: nil); return
+            case .goals, .travel, .settings, nil: break
             }
             switch tab {
             case .food: open(.food)
@@ -441,6 +512,14 @@ struct Root: View {
             Group {
                 if shell.workout {
                     WorkoutScreen()
+                } else if let place = shell.place {
+                    switch place {
+                    case .tasks: TasksScreen()
+                    case .goals: GoalsScreen()
+                    case .travel: TravelScreen()
+                    case .notes: NotesScreen()
+                    case .settings: SettingsScreen()
+                    }
                 } else {
                     switch shell.tab {
                     case .today: TodayScreen()
@@ -451,6 +530,7 @@ struct Root: View {
                 }
             }
             .transition(.opacity)
+            .animation(.snappy, value: shell.place)
 
             if shell.fan {
                 Palette.scrim.ignoresSafeArea()
@@ -467,9 +547,16 @@ struct Root: View {
                 .presentationDragIndicator(.visible)
                 .presentationBackground(Palette.paper)
         }
+        .sheet(item: $shell.noteEditor) { e in
+            NoteEditorSheet(note: e.note)
+                .presentationDetents([.large])
+                .presentationCornerRadius(Radius.sheet)
+                .presentationDragIndicator(.visible)
+                .presentationBackground(Palette.paper)
+        }
         .sheet(isPresented: $shell.menu) {
             SectionsMenu()
-                .presentationDetents([.medium])
+                .presentationDetents([.medium, .large])
                 .presentationCornerRadius(Radius.sheet)
                 .presentationDragIndicator(.visible)
                 .presentationBackground(Palette.paper)
@@ -492,9 +579,9 @@ struct BottomBar: View {
         HStack(alignment: .bottom, spacing: Space.m) {
             HStack(spacing: 0) {
                 ForEach(Tab.allCases) { tab in
-                    let on = tab == shell.tab && !shell.workout
+                    let on = tab == shell.tab && !shell.workout && shell.place == nil
                     Button {
-                        withAnimation(.snappy) { shell.workout = false; shell.tab = tab }
+                        withAnimation(.snappy) { shell.workout = false; shell.place = nil; shell.tab = tab }
                     } label: {
                         VStack(spacing: 3) {
                             Image(systemName: tab.icon).font(.system(size: 17, weight: .medium))
@@ -536,22 +623,19 @@ struct BottomBar: View {
     }
 }
 
-/// The round button: "+" on Today (tap: the sheet; hold: the fan of kinds), the
-/// section's own "+" inside a section, and Ani in honey when she has something
-/// to say (tap opens her, a swipe sends her away until next time).
+/// The round button, always an action: "+" on Today (tap: the sheet; hold:
+/// the fan of kinds) and the section's own "+" inside a section. Ani says she
+/// has something by a dot on her avatar in the header, not here.
 struct Knob: View {
-    enum State: Equatable { case plus, context(String), ani }
+    enum State: Equatable { case plus, context(String) }
 
     @Environment(Shell.self) private var shell
-    @SwiftUI.State private var drag: CGSize = .zero
     @SwiftUI.State private var pressing = false
 
     var body: some View {
         face
                 .frame(width: Radius.knob, height: Radius.knob)
                 .scaleEffect(pressing ? 0.92 : 1)
-                .offset(drag)
-                .opacity(1 - min(abs(drag.width) + abs(drag.height), 80) / 160)
                 .shadow(color: .black.opacity(0.22), radius: 14, y: 8)
                 .contentShape(Circle())
                 .onTapGesture {
@@ -559,11 +643,9 @@ struct Knob: View {
                     shell.tapKnob()
                 }
                 .onLongPressGesture(minimumDuration: 0.35, perform: {
-                    guard shell.knob != .ani else { return }
                     UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                     withAnimation(.spring(duration: 0.35, bounce: 0.3)) { shell.fan = true }
                 }, onPressingChanged: { p in withAnimation(.snappy) { pressing = p } })
-                .simultaneousGesture(shell.knob == .ani ? swipeAway : nil)
                 .animation(.spring(duration: 0.4, bounce: 0.25), value: shell.knob)
                 .accessibilityLabel(label)
                 .overlay(alignment: .bottomTrailing) {
@@ -589,36 +671,13 @@ struct Knob: View {
                         .foregroundStyle(Palette.onInk)
                         .padding(.horizontal, 7))
                 .transition(.scale.combined(with: .opacity))
-        case .ani:
-            AniAvatar(size: Radius.knob - 6, mood: .asking)
-                .padding(3)
-                .background(Circle().fill(Palette.honey))
-                .overlay(alignment: .topTrailing) {
-                    Circle().fill(Palette.honey).frame(width: 14, height: 14)
-                        .overlay(Circle().strokeBorder(Palette.fog, lineWidth: 2.5))
-                        .offset(x: 2, y: -2)
-                }
-                .transition(.scale(scale: 0.6).combined(with: .opacity))
         }
-    }
-
-    private var swipeAway: some Gesture {
-        DragGesture(minimumDistance: 10)
-            .onChanged { drag = $0.translation }
-            .onEnded { v in
-                if abs(v.translation.width) + abs(v.translation.height) > 50 {
-                    withAnimation(.spring(duration: 0.35)) { shell.dismissCue(); drag = .zero }
-                } else {
-                    withAnimation(.spring) { drag = .zero }
-                }
-            }
     }
 
     private var label: String {
         switch shell.knob {
         case .plus: "Добавить запись"
         case .context(let what): "Добавить: \(what)"
-        case .ani: "Ани хочет что-то сказать"
         }
     }
 }
@@ -655,7 +714,6 @@ struct Fan: View {
 /// From the avatar: Ani first, then the sections without a tab.
 struct SectionsMenu: View {
     @Environment(Shell.self) private var shell
-    @Environment(\.openURL) private var openURL
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
@@ -666,6 +724,12 @@ struct SectionsMenu: View {
                         Text("Ани").font(Typo.bodyStrong).foregroundStyle(Palette.ink)
                         Text(state + ". Поговорить")
                             .font(Typo.meta).foregroundStyle(Palette.ink2)
+                        if shell.aniWants, let cue = shell.cues.first {
+                            Text(cue.text).font(Typo.meta).foregroundStyle(Palette.ink)
+                                .padding(.horizontal, 10).padding(.vertical, 6)
+                                .background(Palette.honeySoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .padding(.top, 4)
+                        }
                     }
                     Spacer()
                     Image(systemName: "chevron.right").foregroundStyle(Palette.ink3)
@@ -675,7 +739,10 @@ struct SectionsMenu: View {
 
             Card {
                 ForEach(Array(shell.today.day.sections.enumerated()), id: \.element.id) { i, s in
-                    Button { openURL(s.url) } label: {
+                    Button {
+                        shell.menu = false
+                        withAnimation(.snappy) { shell.workout = false; shell.place = s.place }
+                    } label: {
                         Row(title: s.title, subtitle: s.note.isEmpty ? nil : s.note, first: i == 0) {
                             Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(Palette.ink3)
@@ -683,11 +750,22 @@ struct SectionsMenu: View {
                     }
                     .buttonStyle(.plain)
                 }
+                Button {
+                    shell.menu = false
+                    withAnimation(.snappy) { shell.workout = false; shell.place = .settings }
+                } label: {
+                    Row(title: "Настройки", subtitle: "Mi Fitness, календарь, GitHub, ключи") {
+                        Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Palette.ink3)
+                    }
+                }
+                .buttonStyle(.plain)
             }
             .background(Palette.fog, in: RoundedRectangle(cornerRadius: Radius.card))
 
             HStack {
                 Text(verbatim: shell.today.email ?? "").font(Typo.meta).foregroundStyle(Palette.ink2)
+                    .lineLimit(1).truncationMode(.middle)
                 Spacer()
                 Button("Выйти") { shell.menu = false; shell.signOut() }
                     .font(Typo.meta.weight(.semibold)).foregroundStyle(Palette.ink)
@@ -697,7 +775,7 @@ struct SectionsMenu: View {
         .padding(.top, Space.s)
     }
 
-    /// "Бодрая: спал 7 ч 12", her screen's "Бодрая · спал 7 ч 12" in a sentence.
+    /// "Бодрая: сон 7 ч 12", her screen's "Бодрая · сон 7 ч 12" in a sentence.
     private var state: String {
         let sleep = shell.today.offset == 0 ? shell.today.day.sleepMinutes : shell.body.week.sleepMinutes
         return Words.aniState(sleep).replacingOccurrences(of: " · ", with: ": ")

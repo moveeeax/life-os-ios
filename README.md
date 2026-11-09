@@ -127,8 +127,17 @@ API's answers. `WorkoutModel` has a `phase` and a `reload()` too, with its
 rows built from the session by a static function instead of a snapshot.
 `SheetModel` (with `Parse` and `SheetSave`) is the input sheet: a `mode`, the
 proposed `rows`, a `problem` and what was `saved`. `AniCues` turns the loaded
-snapshots into what Ani has to say. `Link` reads
-with the last answer kept on disk for when the network is gone, and its
+snapshots into what Ani has to say. `Link` reads through `AnswerStore`, a
+SQLite file in Caches with every answer by path and query and when it came:
+an answer younger than its path's `Freshness.maxAge` (two minutes for the
+day, fifteen for the band's data, an hour for lists like accounts and
+products, half an hour for the weather) is served without the server, an
+older one is asked again and kept as the fallback without network, and two
+reads of the same answer at once make one request. The server sends no ETag,
+so every write it takes (from the outbox or straight from a screen, through
+`LifeOS.onWrite`) marks old the answers it changes (`Freshness.touched`; a
+confirmed action of Ani's marks all), and "Повторить" asks for everything
+again. Its
 `Outbox` sends writes in the background, in order, kept across launches;
 each write carries an `Effect` the model lays over the next answer so a
 reload never hides what is still on its way. `-demo 1` shows the example day

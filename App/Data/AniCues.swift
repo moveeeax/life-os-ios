@@ -51,7 +51,7 @@ enum AniCues {
         // 3. A night under six hours.
         if let sleep = body?.sleepMinutes ?? today.sleepMinutes, sleep < 360 {
             out.append(Cue(id: "sleep-short", tab: .body,
-                           text: "Спал \(Words.duration(sleep)). Сегодня полегче: без тяжелых подходов?",
+                           text: "Сон \(Words.duration(sleep)). Сегодня полегче: без тяжелых подходов?",
                            action: nil, kind: nil))
         }
 

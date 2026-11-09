@@ -3,6 +3,14 @@ import Testing
 @testable import LifeOS
 
 struct AniTalkTests {
+    @Test func cardGoesOnlyWhenEveryProposalIsThrough() {
+        #expect(AniTalk.settled(["done", "cancelled"]))
+        #expect(!AniTalk.settled(["done", "pending"]))
+        #expect(!AniTalk.settled(["done", "running"]))
+        #expect(!AniTalk.settled(["done", "failed"]))
+        #expect(!AniTalk.settled([]))
+    }
+
     @Test func lineTakesReplyThenCueThenGreeting() {
         #expect(AniTalk.line(reply: "Записала.", cue: "Обед еще не записан. Запишем?") == "Записала.")
         #expect(AniTalk.line(reply: nil, cue: "Обед еще не записан. Запишем?") == "Обед еще не записан. Запишем?")

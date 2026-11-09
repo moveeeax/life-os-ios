@@ -182,7 +182,7 @@ final class WorkoutModel {
 
     // MARK: Sets
 
-    /// The next set of the exercise as offered: "Сделал как прошлый".
+    /// The next set of the exercise as offered: "Как в прошлый раз".
     func logNext(exercise: Row.ID) {
         guard let next = exercises.first(where: { $0.id == exercise })?.next else { return }
         log(exercise: exercise, weightKg: next.weightKg, reps: next.reps)

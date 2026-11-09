@@ -17,6 +17,8 @@ struct AniScreen: View {
     @State private var sentSinceMic = false
     /// The design's proposals confirmed on the example day.
     @State private var confirmed: Set<Int> = []
+    /// The turn whose card went away once every proposal in it was answered.
+    @State private var hiddenTurn: String?
     /// Why the microphone did not start.
     @State private var micProblem: String?
     private let live = !UserDefaults.standard.bool(forKey: "still")
@@ -54,7 +56,9 @@ struct AniScreen: View {
 
                 Spacer()
 
-                reply
+                if showsCard {
+                    reply.transition(.move(edge: .bottom).combined(with: .opacity))
+                }
                 if let problem {
                     Text(problem).font(Typo.meta).foregroundStyle(Palette.alert)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -79,6 +83,29 @@ struct AniScreen: View {
         }
         .animation(.snappy, value: chat.turn?.status)
         .animation(.snappy, value: chat.state)
+        // Every proposal answered and done: the checks stay a moment, then
+        // the card goes and she stands alone until the next turn.
+        .task(id: settledKey) {
+            guard let id = cardId, AniTalk.settled(statuses) else { return }
+            try? await Task.sleep(for: .seconds(1.2))
+            guard !Task.isCancelled else { return }
+            withAnimation(.snappy) { hiddenTurn = id }
+        }
+    }
+
+    /// The card's turn: the design's on the example day, else the last turn.
+    private var cardId: String? { shell.demo ? "demo" : chat.turn?.id }
+
+    /// Where the card's proposals stand.
+    private var statuses: [String] {
+        if shell.demo { return [0, 1].map { confirmed.contains($0) ? "done" : "pending" } }
+        return chat.turn?.actions.map(\.status) ?? []
+    }
+
+    private var settledKey: String { (cardId ?? "") + statuses.joined(separator: ",") }
+
+    private var showsCard: Bool {
+        chat.state == .waiting || cardId == nil || hiddenTurn != cardId
     }
 
     private var problem: String? {
@@ -210,6 +237,12 @@ struct AniScreen: View {
                 .lineLimit(1...4)
                 .submitLabel(.send)
                 .onSubmit(send)
+                .onChange(of: text) { _, typed in
+                    let r = ReturnKey.read(typed)
+                    guard r.text != typed || r.send else { return }
+                    text = r.text
+                    if r.send { send() }
+                }
                 .padding(.leading, Space.l)
             Button { text.isEmpty ? mic() : send() } label: {
                 Image(systemName: text.isEmpty ? (dictation.listening ? "waveform" : "mic.fill") : "arrow.up")
@@ -285,6 +318,12 @@ enum AniTalk {
     /// The arrow sends only while she is free: not while the session is
     /// checked or her last answer is still coming.
     nonisolated static func canSend(_ state: Chat.State) -> Bool { state == .idle }
+
+    /// Every proposal of a turn answered and through: done, or declined. A
+    /// failed one keeps the card so its word stays in sight.
+    nonisolated static func settled(_ statuses: [String]) -> Bool {
+        !statuses.isEmpty && statuses.allSatisfy { $0 == "done" || $0 == "cancelled" }
+    }
 
     /// What the recognizer's words put in the field: nothing once the field
     /// was sent since the microphone started (its last words arrive after

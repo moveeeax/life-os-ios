@@ -16,6 +16,10 @@ final class LifeOS {
 
     static let shared = LifeOS()
 
+    /// A write the server has taken, by its path (`Link` marks old the
+    /// answers it changes).
+    var onWrite: (String) -> Void = { _ in }
+
     private let base = URL(string: "https://life-os.tarassov.me/api/v1/")!
     private let session: URLSession
 
@@ -80,6 +84,29 @@ final class LifeOS {
         try await raw(method, path, query: query, body: body, headers: headers).0
     }
 
+    /// Where a GET that answers with a redirect sends the browser (GitHub's
+    /// OAuth start): the redirect is not followed, its Location comes back.
+    func redirect(_ path: String) async throws -> URL {
+        for attempt in 0..<2 {
+            var request = URLRequest(url: base.appending(path: path))
+            request.httpMethod = "GET"
+            let response: HTTPURLResponse
+            do {
+                response = try await session.data(for: request, delegate: NoRedirect()).1 as! HTTPURLResponse
+            } catch {
+                throw Failure.transport(error)
+            }
+            if response.statusCode == 401 && attempt == 0 { try await renew(); continue }
+            if (300..<400).contains(response.statusCode),
+               let to = response.value(forHTTPHeaderField: "Location"), let url = URL(string: to, relativeTo: base) {
+                return url.absoluteURL
+            }
+            if response.statusCode == 401 { throw Failure.signedOut }
+            throw Failure.api(status: response.statusCode, code: "http_\(response.statusCode)", message: "")
+        }
+        throw Failure.signedOut
+    }
+
     /// A call's raw answer and its content type.
     func bytes(_ method: String, _ path: String) async throws -> (Data, String?) {
         try await raw(method, path)
@@ -107,6 +134,7 @@ final class LifeOS {
             throw Failure.api(status: response.statusCode, code: body?.error ?? "http_\(response.statusCode)",
                               message: body?.message ?? "")
         }
+        if method != "GET" { onWrite(path) }
         return (data, response.value(forHTTPHeaderField: "Content-Type"))
     }
 
@@ -150,6 +178,12 @@ final class LifeOS {
             throw Failure.transport(error)
         }
     }
+}
+
+/// Keeps a request where it is instead of following a redirect.
+private final class NoRedirect: NSObject, URLSessionTaskDelegate, Sendable {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest) async -> URLRequest? { nil }
 }
 
 /// The API's answer: `{data: T}`.

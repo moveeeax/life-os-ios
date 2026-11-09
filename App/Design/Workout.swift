@@ -167,7 +167,7 @@ struct WorkoutScreen: View {
                     Button {
                         withAnimation(.snappy) { other = nil; model.logNext(exercise: e.id) }
                     } label: {
-                        Text("Сделал как прошлый · " + piece(next.weightKg, next.reps))
+                        Text("Как в прошлый раз · " + piece(next.weightKg, next.reps))
                             .font(Typo.callout.weight(.semibold))
                             .foregroundStyle(Palette.onInk)
                             .frame(maxWidth: .infinity, minHeight: 54)
@@ -204,7 +204,7 @@ struct WorkoutScreen: View {
         .opacity(current || next == nil ? 1 : 0.75)
     }
 
-    /// "Иначе": the weight by 2,5 kg and the reps by one, then "Сделал".
+    /// "Иначе": the weight by 2,5 kg and the reps by one, then "Готово".
     private func otherRow(_ e: WorkoutModel.Row) -> some View {
         HStack(spacing: Space.s) {
             stepper(Num.trim(otherKg) + " кг", minus: { otherKg = max(0, otherKg - 2.5) }, plus: { otherKg += 2.5 })
@@ -216,7 +216,7 @@ struct WorkoutScreen: View {
                     other = nil
                 }
             } label: {
-                Text("Сделал").font(Typo.callout.weight(.semibold)).foregroundStyle(Palette.onInk)
+                Text("Готово").font(Typo.callout.weight(.semibold)).foregroundStyle(Palette.onInk)
                     .padding(.horizontal, 14).frame(height: 44)
                     .background(Palette.ink, in: RoundedRectangle(cornerRadius: Radius.button, style: .continuous))
             }

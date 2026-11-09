@@ -34,6 +34,9 @@ struct Proposal: Identifiable {
 @Observable
 final class SheetModel {
     var text = ""
+    /// Called once a task from this sheet is written (the inbox thought it
+    /// came from goes to the archive).
+    @ObservationIgnored var onSaved: (() -> Void)?
     var kind: Kind
     var mode: SheetMode
     var rows: [Proposal] = []
@@ -86,6 +89,7 @@ final class SheetModel {
                 if kinds.contains(.food) || kinds.contains(.water) { await shell.food.reload() }
                 if kinds.contains(.spend) { await shell.money.reload() }
                 if kinds.contains(.measure) { await shell.body.reload() }
+                if kinds.contains(.task) { await shell.tasks.reload() }
                 await shell.today.reload()
             }
         }

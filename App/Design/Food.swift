@@ -214,7 +214,7 @@ struct FoodScreen: View {
                         Image(systemName: "checkmark").font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.food)
                             .frame(width: Radius.tap, height: Radius.tap)
                     } else {
-                        Text("Съел").font(Typo.meta.weight(.semibold)).foregroundStyle(Palette.ink)
+                        Text("Готово").font(Typo.meta.weight(.semibold)).foregroundStyle(Palette.ink)
                             .padding(.horizontal, 12).frame(height: 34)
                             .overlay(Capsule().strokeBorder(Palette.ink, lineWidth: 1.5))
                     }
@@ -246,7 +246,7 @@ struct FoodScreen: View {
         if day.kcalTarget != nil {
             Progress(value: 0, tint: Palette.food, height: 4)
         }
-        EmptyBlock(text: "Сегодня еще ничего не записано. Скажи, что съел, или выбери из частого.",
+        EmptyBlock(text: "Сегодня еще ничего не записано. Скажи, что было в тарелке, или выбери из частого.",
                    action: FoodModel.meal(at: shell.hour).title) { shell.open(.food) }
         waterRow
     }

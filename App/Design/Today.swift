@@ -7,12 +7,14 @@ struct Page<Content: View>: View {
     let title: String
     var note: String?
     var mood: AniMood = .fine
+    /// A section over a tab: the header's back closes it.
+    var back: (() -> Void)?
     @ViewBuilder let content: Content
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.l) {
-                ScreenHeader(title: title, note: note, mood: mood) { shell.menu = true }
+                ScreenHeader(title: title, note: note, mood: mood, wants: shell.aniWants, back: back) { shell.menu = true }
                 if shell.load == .offline || (shell.load == .loading && shell.offline) {
                     OfflineStrip(queued: shell.queued) { shell.retry() }
                 }
@@ -32,7 +34,6 @@ struct Page<Content: View>: View {
 
 struct TodayScreen: View {
     @Environment(Shell.self) private var shell
-    @Environment(\.openURL) private var openURL
     @State private var day = 1
 
     private var model: TodayModel { shell.today }
@@ -90,7 +91,7 @@ struct TodayScreen: View {
         if let cue = shell.cue(for: .today) { AniCueLine(cue: cue) }
 
         BlockTitle(title: "Дальше", trailing: "все задачи") {
-            openURL(TodayModel.section("tasks", "", "").url)
+            withAnimation(.snappy) { shell.place = .tasks }
         }
         if d.next.isEmpty {
             EmptyBlock(text: "Дальше на этот день ничего нет.", action: "Задача") { shell.open(.task) }
@@ -111,15 +112,6 @@ struct TodayScreen: View {
         if !d.habits.isEmpty {
             BlockTitle(title: "Привычки", trailing: habitsCount)
             habits
-        }
-
-        BlockTitle(title: "Еще")
-        HStack(spacing: Space.s) {
-            ForEach(["Цели", "Поездки", "Заметки"], id: \.self) { s in
-                Text(s).font(Typo.callout).foregroundStyle(Palette.ink)
-                    .padding(.horizontal, 16).frame(height: 40)
-                    .background(Palette.paper, in: Capsule())
-            }
         }
     }
 

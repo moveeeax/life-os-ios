@@ -56,6 +56,12 @@ struct InputSheet: View {
                 .focused($focus)
                 .submitLabel(.done)
                 .onSubmit { if !model.text.isEmpty { submit() } }
+                .onChange(of: model.text) { _, typed in
+                    let r = ReturnKey.read(typed)
+                    guard r.text != typed || r.send else { return }
+                    model.text = r.text
+                    if r.send && !r.text.isEmpty { submit() }
+                }
             Button { mic() } label: {
                 Image(systemName: dictation.listening ? "waveform" : "mic.fill")
                     .font(.system(size: 17, weight: .semibold))
@@ -88,7 +94,7 @@ struct InputSheet: View {
     private var placeholder: String {
         switch model.kind {
         case .auto: "Что записать?"
-        case .food: "Что съел? «творог 200 г»"
+        case .food: "Что в тарелке? «творог 200 г»"
         case .spend: "Сколько и на что? «такси 1600»"
         case .set: "«присед 80 на 8»"
         case .task: "Что сделать и когда?"

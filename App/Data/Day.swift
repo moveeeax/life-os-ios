@@ -23,6 +23,16 @@ enum Day {
         return f.string(from: day)
     }
 
+    /// The start of a local day given as YYYY-MM-DD.
+    static func date(_ yyyymmdd: String) -> Date? {
+        let f = DateFormatter()
+        f.calendar = calendar
+        f.timeZone = .current
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f.date(from: yyyymmdd)
+    }
+
     /// "Пн, 9 нояб." for the local day `offset` days from today.
     static func label(_ offset: Int = 0, from now: Date = .now) -> String {
         let day = calendar.date(byAdding: .day, value: offset, to: now) ?? now
@@ -86,7 +96,7 @@ enum Words {
     }
 
     /// Ani's state from the night, as her screen and the menu say it:
-    /// "Бодрая · спал 7 ч 12", "В порядке" with no night known.
+    /// "Бодрая · сон 7 ч 12", "В порядке" with no night known.
     static func aniState(_ sleepMinutes: Int?) -> String {
         let word: String
         switch AniMood.from(sleepMinutes: sleepMinutes) {
@@ -94,7 +104,7 @@ enum Words {
         case .sleepy: word = "Сонная"
         default: word = "В порядке"
         }
-        return sleepMinutes.map { word + " · спал " + duration($0) } ?? word
+        return sleepMinutes.map { word + " · сон " + duration($0) } ?? word
     }
 
     /// "ноябрь": the month of a date, lower case, in the nominative.

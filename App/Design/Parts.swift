@@ -9,14 +9,41 @@ struct ScreenHeader: View {
     let title: String
     var note: String?
     var mood: AniMood = .fine
+    /// Ani has something to say: a honey dot on her avatar.
+    var wants = false
+    /// A section over a tab: a back chevron instead of her avatar.
+    var back: (() -> Void)?
     var onAvatar: () -> Void = {}
 
     var body: some View {
         HStack(spacing: Space.m) {
-            Button(action: onAvatar) { AniAvatar(size: 44, mood: mood, ring: true) }
+            if let back {
+                Button(action: back) {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(Palette.ink)
+                        .frame(width: 44, height: 44)
+                        .background(Palette.paper, in: Circle())
+                }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Ани и разделы")
+                .accessibilityLabel("Назад")
+            } else {
+                Button(action: onAvatar) {
+                    AniAvatar(size: 44, mood: mood, ring: true)
+                        .overlay(alignment: .topTrailing) {
+                            if wants {
+                                Circle().fill(Palette.honey).frame(width: 13, height: 13)
+                                    .overlay(Circle().strokeBorder(Palette.fog, lineWidth: 2.5))
+                                    .offset(x: 3, y: -3)
+                                    .transition(.scale.combined(with: .opacity))
+                            }
+                        }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(wants ? "Ани и разделы. Ани хочет что-то сказать" : "Ани и разделы")
+            }
             Text(title).font(Typo.title).foregroundStyle(Palette.ink)
+                .lineLimit(1).minimumScaleFactor(0.7)
             Spacer(minLength: 0)
             if let note { Text(note).font(Typo.callout).foregroundStyle(Palette.ink2) }
         }
@@ -295,6 +322,11 @@ struct AniCueLine: View {
         AniLine(text: cue.text, action: cue.action) {
             if let kind = cue.kind { shell.open(kind) }
         }
+        .contextMenu {
+            Button("Скрыть до завтра", systemImage: "eye.slash") {
+                withAnimation(.snappy) { shell.dismiss(cue) }
+            }
+        }
     }
 }
 
@@ -482,5 +514,18 @@ struct RefusedStrip: View {
         }
         .buttonStyle(.plain)
         .accessibilityHint("Скрыть")
+    }
+}
+
+/// The return key in a field that wraps (`axis: .vertical`): such a field
+/// takes return as a new line and never calls `onSubmit`. A return at the
+/// end of the text means "send"; a line break elsewhere (pasted text)
+/// becomes a space.
+enum ReturnKey {
+    static func read(_ text: String) -> (text: String, send: Bool) {
+        guard text.contains(where: \.isNewline) else { return (text, false) }
+        let send = text.last?.isNewline == true
+        let flat = text.split(whereSeparator: \.isNewline).joined(separator: " ")
+        return (send ? flat.trimmingCharacters(in: .whitespaces) : flat, send)
     }
 }

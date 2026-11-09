@@ -184,6 +184,7 @@ extension SheetModel {
         saved = ("Записано: \(Words.records(count))", sub)
         canUndo = undoable && !undos.isEmpty
         mode = .saved
+        if touched.contains(.task) { onSaved?(); onSaved = nil }
         after(touched)
     }
 
