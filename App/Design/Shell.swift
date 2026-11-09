@@ -1,0 +1,410 @@
+import SwiftUI
+
+/// The four tabs; tasks, goals, trips, notes and habits open from Today and
+/// from the avatar's menu instead of a fifth "More".
+enum Tab: String, CaseIterable, Identifiable {
+    case today, food, body, money
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .today: "Сегодня"
+        case .food: "Еда"
+        case .body: "Тело"
+        case .money: "Деньги"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .today: "sun.horizon"
+        case .food: "fork.knife"
+        case .body: "figure.strengthtraining.traditional"
+        case .money: "tengesign"
+        }
+    }
+}
+
+/// What a screen shows besides its data.
+enum Load: String { case ready, empty, loading, offline }
+
+/// The kinds of a record the sheet and the fan know.
+enum Kind: String, CaseIterable, Identifiable {
+    case auto, food, spend, set, task, water, measure
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .auto: "Сам пойму"
+        case .food: "Еда"
+        case .spend: "Трата"
+        case .set: "Подход"
+        case .task: "Задача"
+        case .water: "Вода"
+        case .measure: "Замер"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .auto: "sparkles"
+        case .food: "fork.knife"
+        case .spend: "tengesign"
+        case .set: "dumbbell"
+        case .task: "checkmark.circle"
+        case .water: "drop"
+        case .measure: "ruler"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .food, .water: Palette.food
+        case .spend: Palette.money
+        case .set, .measure: Palette.body
+        case .auto, .task: Palette.ink
+        }
+    }
+}
+
+/// The app's frame: who is shown, what the knob is, what lies over it.
+/// Launch arguments set any of it (-tab food -sheet parsed -load empty ...),
+/// so every screen and state can be opened and shot in the simulator.
+@MainActor
+@Observable
+final class Shell {
+    var tab: Tab
+    var load: Load
+    var signedIn: Bool
+    /// The input sheet and what it opened with.
+    var sheet: SheetMode?
+    var sheetKind: Kind = .auto
+    /// The fan of kinds over the knob (on a long press).
+    var fan: Bool
+    /// The menu of the other sections (from the avatar).
+    var menu: Bool
+    /// Ani on the whole screen.
+    var ani: Bool
+    /// Ani has something to say: she takes the knob until swiped away.
+    var aniWants: Bool
+    var workout: Bool
+    var hour: Int
+
+    init() {
+        let d = UserDefaults.standard
+        tab = Tab(rawValue: d.string(forKey: "tab") ?? "") ?? .today
+        load = Load(rawValue: d.string(forKey: "load") ?? "") ?? .ready
+        signedIn = !d.bool(forKey: "signedout")
+        sheet = SheetMode(rawValue: d.string(forKey: "sheet") ?? "")
+        sheetKind = Kind(rawValue: d.string(forKey: "kind") ?? "") ?? .auto
+        fan = d.bool(forKey: "fan")
+        menu = d.bool(forKey: "menu")
+        ani = d.bool(forKey: "ani")
+        aniWants = d.bool(forKey: "wants")
+        workout = d.bool(forKey: "workout")
+        hour = d.string(forKey: "hour").flatMap(Int.init) ?? Calendar.current.component(.hour, from: .now)
+    }
+
+    /// The knob for the place the user is in.
+    var knob: Knob.State {
+        if aniWants && !workout { return .ani }
+        if workout { return .context("Подход") }
+        switch tab {
+        case .today: return .plus
+        case .food: return .context(Sample.meal(at: hour))
+        case .body: return .context("Замер")
+        case .money: return .context("₸")
+        }
+    }
+
+    /// What a tap on the knob does here.
+    func tapKnob() {
+        switch knob {
+        case .ani: ani = true
+        case .plus: open(.auto)
+        case .context:
+            if workout { return } // the set is logged on the workout screen itself
+            switch tab {
+            case .food: open(.food)
+            case .money: open(.spend)
+            case .body: open(.measure)
+            case .today: open(.auto)
+            }
+        }
+    }
+
+    func open(_ kind: Kind) {
+        fan = false
+        sheetKind = kind
+        sheet = .empty
+    }
+}
+
+/// Everything under one roof: the tab's screen, the bar, and what opens over.
+struct Root: View {
+    @State private var shell = Shell()
+
+    var body: some View {
+        Group {
+            if shell.signedIn {
+                main
+            } else {
+                SignIn { withAnimation { shell.signedIn = true } }
+            }
+        }
+        .environment(shell)
+    }
+
+    private var main: some View {
+        ZStack(alignment: .bottom) {
+            Palette.fog.ignoresSafeArea()
+
+            Group {
+                if shell.workout {
+                    WorkoutScreen()
+                } else {
+                    switch shell.tab {
+                    case .today: TodayScreen()
+                    case .food: FoodScreen()
+                    case .body: BodyScreen()
+                    case .money: MoneyScreen()
+                    }
+                }
+            }
+            .transition(.opacity)
+
+            if shell.fan {
+                Palette.scrim.ignoresSafeArea()
+                    .onTapGesture { withAnimation(.snappy) { shell.fan = false } }
+                    .transition(.opacity)
+            }
+
+            BottomBar()
+        }
+        .sheet(item: $shell.sheet) { mode in
+            InputSheet(mode: mode, kind: shell.sheetKind)
+                .presentationDetents([.medium, .large])
+                .presentationCornerRadius(Radius.sheet)
+                .presentationDragIndicator(.visible)
+                .presentationBackground(Palette.paper)
+        }
+        .sheet(isPresented: $shell.menu) {
+            SectionsMenu()
+                .presentationDetents([.medium])
+                .presentationCornerRadius(Radius.sheet)
+                .presentationDragIndicator(.visible)
+                .presentationBackground(Palette.paper)
+        }
+        .fullScreenCover(isPresented: $shell.ani) { AniScreen() }
+    }
+}
+
+/// The floating capsule of four tabs and the knob apart from it, under the thumb.
+struct BottomBar: View {
+    @Environment(Shell.self) private var shell
+    @Namespace private var tabs
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: Space.m) {
+            HStack(spacing: 0) {
+                ForEach(Tab.allCases) { tab in
+                    let on = tab == shell.tab && !shell.workout
+                    Button {
+                        withAnimation(.snappy) { shell.workout = false; shell.tab = tab }
+                    } label: {
+                        VStack(spacing: 3) {
+                            Image(systemName: tab.icon).font(.system(size: 17, weight: .medium))
+                                .frame(height: 20)
+                            Text(tab.title).font(.system(size: 10, weight: on ? .semibold : .medium))
+                        }
+                        .foregroundStyle(on ? Palette.onInk : Palette.ink2)
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .background {
+                            if on { Capsule().fill(Palette.ink).matchedGeometryEffect(id: "on", in: tabs) }
+                        }
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(5)
+            .background(Palette.paper, in: Capsule())
+            .overlay(Capsule().strokeBorder(Palette.line.opacity(0.6), lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.08), radius: 14, y: 6)
+            .opacity(shell.fan ? 0.3 : 1)
+
+            Knob()
+        }
+        .padding(.horizontal, Space.l)
+        .padding(.bottom, 4)
+        .padding(.top, 36)
+        .background {
+            // Content scrolling under the bar fades into the fog above it
+            // instead of showing through the capsule.
+            LinearGradient(stops: [.init(color: Palette.fog.opacity(0), location: 0),
+                                   .init(color: Palette.fog.opacity(0.9), location: 0.3),
+                                   .init(color: Palette.fog, location: 0.48)],
+                           startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea(edges: .bottom)
+                .allowsHitTesting(false)
+                .opacity(shell.fan ? 0 : 1)
+        }
+    }
+}
+
+/// The round button: "+" on Today (tap: the sheet; hold: the fan of kinds), the
+/// section's own "+" inside a section, and Ani in honey when she has something
+/// to say (tap opens her, a swipe sends her away until next time).
+struct Knob: View {
+    enum State: Equatable { case plus, context(String), ani }
+
+    @Environment(Shell.self) private var shell
+    @SwiftUI.State private var drag: CGSize = .zero
+    @SwiftUI.State private var pressing = false
+
+    var body: some View {
+        face
+                .frame(width: Radius.knob, height: Radius.knob)
+                .scaleEffect(pressing ? 0.92 : 1)
+                .offset(drag)
+                .opacity(1 - min(abs(drag.width) + abs(drag.height), 80) / 160)
+                .shadow(color: .black.opacity(0.22), radius: 14, y: 8)
+                .contentShape(Circle())
+                .onTapGesture {
+                    if shell.fan { withAnimation(.snappy) { shell.fan = false }; return }
+                    shell.tapKnob()
+                }
+                .onLongPressGesture(minimumDuration: 0.35, perform: {
+                    guard shell.knob != .ani else { return }
+                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    withAnimation(.spring(duration: 0.35, bounce: 0.3)) { shell.fan = true }
+                }, onPressingChanged: { p in withAnimation(.snappy) { pressing = p } })
+                .simultaneousGesture(shell.knob == .ani ? swipeAway : nil)
+                .animation(.spring(duration: 0.4, bounce: 0.25), value: shell.knob)
+                .accessibilityLabel(label)
+                .overlay(alignment: .bottomTrailing) {
+                    if shell.fan { Fan().fixedSize().offset(y: -Radius.knob - Space.m) }
+                }
+    }
+
+    @ViewBuilder private var face: some View {
+        switch shell.knob {
+        case .plus:
+            Circle().fill(Palette.ink)
+                .overlay(Image(systemName: shell.fan ? "xmark" : "plus")
+                    .font(.system(size: 24, weight: .semibold))
+                    .foregroundStyle(Palette.onInk)
+                    .contentTransition(.symbolEffect(.replace)))
+                .transition(.scale.combined(with: .opacity))
+        case .context(let what):
+            Circle().fill(Palette.ink)
+                .overlay(
+                    Text(what + "+")
+                        .font(.system(size: what.count > 2 ? 14 : 20, weight: .semibold, design: .rounded))
+                        .minimumScaleFactor(0.55).lineLimit(1)
+                        .foregroundStyle(Palette.onInk)
+                        .padding(.horizontal, 7))
+                .transition(.scale.combined(with: .opacity))
+        case .ani:
+            AniAvatar(size: Radius.knob - 6, mood: .asking)
+                .padding(3)
+                .background(Circle().fill(Palette.honey))
+                .overlay(alignment: .topTrailing) {
+                    Circle().fill(Palette.honey).frame(width: 14, height: 14)
+                        .overlay(Circle().strokeBorder(Palette.fog, lineWidth: 2.5))
+                        .offset(x: 2, y: -2)
+                }
+                .transition(.scale(scale: 0.6).combined(with: .opacity))
+        }
+    }
+
+    private var swipeAway: some Gesture {
+        DragGesture(minimumDistance: 10)
+            .onChanged { drag = $0.translation }
+            .onEnded { v in
+                if abs(v.translation.width) + abs(v.translation.height) > 50 {
+                    withAnimation(.spring(duration: 0.35)) { shell.aniWants = false; drag = .zero }
+                } else {
+                    withAnimation(.spring) { drag = .zero }
+                }
+            }
+    }
+
+    private var label: String {
+        switch shell.knob {
+        case .plus: "Добавить запись"
+        case .context(let what): "Добавить: \(what)"
+        case .ani: "Ани хочет что-то сказать"
+        }
+    }
+}
+
+/// The fan of kinds over the knob: one press of the thumb away each.
+struct Fan: View {
+    @Environment(Shell.self) private var shell
+    private let kinds: [Kind] = [.food, .spend, .water, .set, .task, .measure]
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 10) {
+            ForEach(Array(kinds.enumerated()), id: \.element) { i, kind in
+                Button { shell.open(kind) } label: {
+                    HStack(spacing: 10) {
+                        Text(kind.title).font(Typo.callout.weight(.semibold)).foregroundStyle(Palette.ink)
+                            .padding(.horizontal, 14).frame(height: 40)
+                            .background(Palette.paper, in: Capsule())
+                        Image(systemName: kind.icon).font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(kind.tint == Palette.ink ? Palette.onInk : .white)
+                            .frame(width: 48, height: 48)
+                            .background(kind.tint, in: Circle())
+                    }
+                    .shadow(color: .black.opacity(0.12), radius: 8, y: 4)
+                }
+                .buttonStyle(.plain)
+                .transition(.scale(scale: 0.3, anchor: .bottomTrailing).combined(with: .opacity)
+                    .animation(.spring(duration: 0.3).delay(Double(kinds.count - i) * 0.025)))
+            }
+        }
+        .padding(.trailing, 6)
+    }
+}
+
+/// From the avatar: Ani first, then the sections without a tab.
+struct SectionsMenu: View {
+    @Environment(Shell.self) private var shell
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.l) {
+            Button { shell.menu = false; shell.ani = true } label: {
+                HStack(spacing: Space.m) {
+                    AniAvatar(size: 48, mood: .bright, ring: true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Ани").font(Typo.bodyStrong).foregroundStyle(Palette.ink)
+                        Text("Бодрая: спал 7 ч 12. Поговорить").font(Typo.meta).foregroundStyle(Palette.ink2)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").foregroundStyle(Palette.ink3)
+                }
+            }
+            .buttonStyle(.plain)
+
+            Card {
+                ForEach(Array(Sample.sections.enumerated()), id: \.offset) { i, s in
+                    Row(title: s.title, subtitle: s.note, first: i == 0) {
+                        Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Palette.ink3)
+                    }
+                }
+            }
+            .background(Palette.fog, in: RoundedRectangle(cornerRadius: Radius.card))
+
+            HStack {
+                Text(verbatim: "michael@tarassov.me").font(Typo.meta).foregroundStyle(Palette.ink2)
+                Spacer()
+                Button("Выйти") { shell.menu = false; shell.signedIn = false }
+                    .font(Typo.meta.weight(.semibold)).foregroundStyle(Palette.ink)
+            }
+        }
+        .padding(Space.edge)
+        .padding(.top, Space.s)
+    }
+}

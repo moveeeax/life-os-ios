@@ -4,6 +4,8 @@ import SwiftUI
 /// The whole screen: Ani at full height, living as on the site, and the talk
 /// with her over it (ChatView). A horizontal drag turns her round, a tap greets.
 struct AniView: View {
+    /// False when the talk is drawn by the screen around her (AniScreen).
+    var talks = true
     @State private var update: EventSubscription?
     @State private var player: Player?
     @State private var spin = Spin()
@@ -73,7 +75,7 @@ struct AniView: View {
                     }
             )
 
-            ChatView(chat: chat)
+            if talks { ChatView(chat: chat) }
 
             if !status.isEmpty {
                 Text(status)
@@ -83,7 +85,7 @@ struct AniView: View {
                     .padding(.top, 8)
             }
         }
-        .task { await chat.start() }
+        .task { if talks { await chat.start() } }
     }
 
     private func hideKeyboard() {

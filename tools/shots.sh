@@ -1,0 +1,45 @@
+#!/bin/zsh
+# Screens and states of design v3, shot in the booted simulator:
+#   tools/shots.sh [light|dark] [name ...]
+# Each shot is the app launched with its launch arguments (Shell in
+# App/Design/Shell.swift reads them), saved to docs/design/shots/.
+set -e
+cd "${0:A:h}/.."
+mode=${1:-light}; shift || true
+app=build/dd/Build/Products/Debug-iphonesimulator/LifeOS.app
+out=docs/design/shots
+xcrun simctl install booted $app
+xcrun simctl ui booted appearance $mode
+xcrun simctl status_bar booted override --time 9:41 --batteryLevel 100 --cellularBars 4 --wifiBars 3
+typeset -A shots
+shots=(
+  today         "-tab today -hour 14"
+  today-ani     "-tab today -hour 14 -wants 1"
+  today-empty   "-tab today -load empty -hour 8"
+  today-loading "-tab today -load loading"
+  today-offline "-tab today -load offline -hour 14"
+  fan           "-tab today -fan 1"
+  menu          "-tab today -menu 1 -still 1"
+  food          "-tab food -hour 14"
+  food-plan     "-tab food -plan 1 -hour 15"
+  food-empty    "-tab food -load empty -hour 8"
+  body          "-tab body -wants 0"
+  body-ani      "-tab body -wants 1"
+  workout       "-tab body -workout 1"
+  money         "-tab money"
+  sheet-empty   "-tab today -sheet empty"
+  sheet-parsed  "-tab today -sheet parsed"
+  sheet-error   "-tab today -sheet error -kind set"
+  sheet-saved   "-tab today -sheet saved"
+  ani           "-tab today -ani 1"
+  signin        "-signedout 1"
+  signin-failed "-signedout 1 -loginfailed 1"
+)
+names=(${@:-${(k)shots}})
+for name in $names; do
+  xcrun simctl terminate booted me.tarassov.lifeos 2>/dev/null || true
+  xcrun simctl launch booted me.tarassov.lifeos ${=shots[$name]} >/dev/null
+  sleep ${WAIT:-2.5}
+  xcrun simctl io booted screenshot --type=png $out/$name-$mode.png 2>/dev/null
+  echo $out/$name-$mode.png
+done
