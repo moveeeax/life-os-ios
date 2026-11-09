@@ -37,10 +37,11 @@ enum AniCues {
             }
         }
 
-        // 2. The latest meal whose time has passed and nothing is written for it.
+        // 2. The latest meal whose time has passed, when nothing is written
+        // for it; an earlier one skipped is not brought up once a later is in.
         if let food {
             let due: [(key: String, after: Int)] = [("dinner", 20 * 60), ("lunch", 13 * 60 + 30), ("breakfast", 10 * 60 + 30)]
-            if let missed = due.first(where: { minute >= $0.after && !logged(food, $0.key) }) {
+            if let missed = due.first(where: { minute >= $0.after }), !logged(food, missed.key) {
                 let title = FoodModel.order.first { $0.key == missed.key }?.title ?? missed.key
                 out.append(Cue(id: "meal-missing-\(missed.key)", tab: .food, text: "\(title) еще не записан. Запишем?",
                                action: title, kind: .food))

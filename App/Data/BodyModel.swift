@@ -197,7 +197,7 @@ final class BodyModel {
             return (Day.string(0, from: t), minutes(x))
         }
         func ago(_ l: (day: String, minutes: Int?)) -> String {
-            let when = l.day == today ? "сегодня" : Words.dayLabel(l.day)
+            let when = Words.dayLabel(l.day, today: today)
             return "был " + when + (l.minutes.map { " · \($0) мин" } ?? "")
         }
 

@@ -106,17 +106,18 @@ enum Words {
         return f.string(from: date).lowercased()
     }
 
-    /// "сегодня", "вчера", else "5 нояб." for a YYYY-MM-DD day. A string
-    /// that is not a day comes back as it is. May is already short in
-    /// Russian ("мая"), so it takes no dot.
-    static func dayLabel(_ yyyymmdd: String) -> String {
-        if yyyymmdd == Day.string() { return "сегодня" }
-        if yyyymmdd == Day.string(-1) { return "вчера" }
+    /// "сегодня", "вчера", else "5 нояб." for a YYYY-MM-DD day, against
+    /// `today` (YYYY-MM-DD, the clock's by default). A string that is not a
+    /// day comes back as it is. May is already short in Russian ("мая"), so
+    /// it takes no dot.
+    static func dayLabel(_ yyyymmdd: String, today: String = Day.string()) -> String {
         let p = DateFormatter()
         p.calendar = Day.calendar
         p.timeZone = .current
         p.locale = Locale(identifier: "en_US_POSIX")
         p.dateFormat = "yyyy-MM-dd"
+        if yyyymmdd == today { return "сегодня" }
+        if let t = p.date(from: today), yyyymmdd == Day.string(-1, from: t) { return "вчера" }
         guard let date = p.date(from: yyyymmdd) else { return yyyymmdd }
         let f = DateFormatter()
         f.calendar = Day.calendar

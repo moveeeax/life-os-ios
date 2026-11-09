@@ -111,7 +111,9 @@ struct WorkoutScreen: View {
             Text(String(format: "%d:%02d", left / 60, left % 60)).font(Typo.number(22))
             Spacer()
             Text(String(format: "из %d:%02d", total / 60, total % 60)).font(Typo.meta).foregroundStyle(Palette.onInk.opacity(0.7))
-            Button("Пропустить") { withAnimation { model.skipRest() } }.font(Typo.meta.weight(.semibold))
+            Button { withAnimation { model.skipRest() } } label: {
+                Text("Пропустить").font(Typo.meta.weight(.semibold)).hitArea()
+            }
         }
         .foregroundStyle(Palette.onInk)
         .padding(.horizontal, Space.l).frame(height: 56)

@@ -218,8 +218,10 @@ struct AniScreen: View {
                     .foregroundStyle(Palette.onInk)
                     .frame(width: 44, height: 44)
                     .background(Palette.ink, in: Circle())
+                    .opacity(held ? 0.35 : 1)
             }
             .buttonStyle(.plain)
+            .disabled(held)
             .accessibilityLabel(text.isEmpty ? (dictation.listening ? "Хватит слушать" : "Сказать голосом")
                                              : "Отправить")
         }
@@ -227,11 +229,15 @@ struct AniScreen: View {
         .background(.regularMaterial, in: Capsule())
     }
 
+    /// A message is typed (not being dictated) but she cannot take it yet:
+    /// the arrow is dimmed.
+    private var held: Bool { !text.isEmpty && !dictation.listening && !shell.demo && !AniTalk.canSend(chat.state) }
+
     /// Sends the field to her; kept while she still answers the last one.
     private func send() {
         if dictation.listening { dictation.stop() }
         let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !message.isEmpty, !shell.demo, chat.state == .idle else { return }
+        guard !message.isEmpty, !shell.demo, AniTalk.canSend(chat.state) else { return }
         text = ""
         sentSinceMic = true
         micProblem = nil
@@ -275,6 +281,10 @@ enum AniTalk {
         if let cue, !cue.isEmpty { return cue }
         return "Привет. Что записать?"
     }
+
+    /// The arrow sends only while she is free: not while the session is
+    /// checked or her last answer is still coming.
+    nonisolated static func canSend(_ state: Chat.State) -> Bool { state == .idle }
 
     /// What the recognizer's words put in the field: nothing once the field
     /// was sent since the microphone started (its last words arrive after

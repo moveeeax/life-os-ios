@@ -58,6 +58,19 @@ private func at(_ hour: Int, _ minute: Int) -> Date {
         #expect(breakfast.first?.id == "meal-missing-breakfast")
     }
 
+    @Test func theLatestMealDecides() {
+        var t = TodayModel.Snapshot.demo; t.next = []
+        var f = FoodModel.Snapshot.demo
+        f.meals[1] = .init(id: "lunch", title: "Обед")
+        f.meals[3] = .init(id: "dinner", title: "Ужин", time: "19:40", kcal: 610, names: ["Суп"])
+        // At 21:00 dinner is written: a skipped lunch is not brought up.
+        #expect(!AniCues.cues(today: t, food: f, body: nil, money: nil, now: at(21, 0))
+            .contains { $0.id.hasPrefix("meal-missing") })
+        // At 15:00 lunch is the latest meal due, and it is missing.
+        #expect(AniCues.cues(today: t, food: f, body: nil, money: nil, now: at(15, 0)).first?.id
+            == "meal-missing-lunch")
+    }
+
     @Test func sleepShort() {
         var t = TodayModel.Snapshot.demo; t.next = []
         var b = BodyModel.Snapshot.demo; b.sleepMinutes = 340; b.lastMeasureDate = Day.string(-1)

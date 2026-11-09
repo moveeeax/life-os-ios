@@ -27,6 +27,11 @@ struct WordsTests {
         #expect(Words.dayLabel("2026-11-05") == "5 нояб.")
         #expect(Words.dayLabel("2020-05-07") == "7 мая")
         #expect(Words.dayLabel("bad") == "bad")
+        // Against a given today, not the clock.
+        #expect(Words.dayLabel("2026-11-04", today: "2026-11-04") == "сегодня")
+        #expect(Words.dayLabel("2026-11-03", today: "2026-11-04") == "вчера")
+        #expect(Words.dayLabel("2026-03-01", today: "2026-03-02") == "вчера")
+        #expect(Words.dayLabel("2026-11-02", today: "2026-11-04") == "2 нояб.")
     }
 
     @Test func monthName() {

@@ -26,6 +26,13 @@ struct AniTalkTests {
         #expect(AniTalk.kindWord("something_new") == nil)
     }
 
+    @Test func theArrowWaitsForHerAnswer() {
+        #expect(AniTalk.canSend(.idle))
+        #expect(!AniTalk.canSend(.waiting))
+        #expect(!AniTalk.canSend(.starting))
+        #expect(!AniTalk.canSend(.signedOut))
+    }
+
     @Test func dictationDoesNotRefillAfterSend() {
         #expect(AniTalk.fill(heard: "запиши кофе", sent: false) == "запиши кофе")
         #expect(AniTalk.fill(heard: "запиши кофе 300 ккал", sent: true) == nil)
