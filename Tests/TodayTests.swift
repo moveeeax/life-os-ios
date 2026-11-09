@@ -121,6 +121,15 @@ private let report = try! Wire.decode(MoneyReport.self, from: Data("""
         #expect(s[4].note == "Входящее: 0")
     }
 
+    @Test func menuOnlyFromToday() {
+        let d = try! Wire.decode(TodayDigest.self, from: fixtureDigest)
+        let before = TodayModel.sections(nil)
+        #expect(TodayModel.menu(d, offset: 0, previous: before) == TodayModel.sections(d))
+        #expect(TodayModel.menu(d, offset: 1, previous: before) == before)
+        #expect(TodayModel.menu(d, offset: -1, previous: before) == before)
+        #expect(TodayModel.menu(nil, offset: 0, previous: TodayModel.sections(d)) == TodayModel.sections(d))
+    }
+
     @Test func weekAverages() {
         let w = TodayModel.week(foodWeek, nil, summaries, nil)   // 3 дня с записями: 1800, 2200, 2000; сон 420 и 440
         #expect(w.kcalPerDay == 2000)

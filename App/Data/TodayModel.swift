@@ -166,7 +166,7 @@ final class TodayModel {
         async let agenda: TaskAgenda? = fetch("tasks/agenda", q)
         async let habits: [HabitDays]? = fetch("habits/days", ["from": date, "to": date, "tz": Day.zone])
         async let weather: NowWeather?? = fetch("now/weather")
-        async let week: Week? = pill == 3 ? loadWeek() : nil
+        async let week: Week? = pill == 3 ? await loadWeek() : nil
         async let me: Me? = email == nil ? try? LifeOS.shared.me() : nil
         let (d, f, r, a, h, w) = await (digest, food, ribbon, agenda, habits, weather)
         let (wk, m) = await (week, me)
@@ -196,7 +196,7 @@ final class TodayModel {
         s.ribbon = Self.ribbon(r, meals: f?.meals.all ?? [], now: .now)
         s.next = Self.next(r, agenda: a, date: date, today: offset == 0)
         s.weather = w.flatMap { $0 }.map(Words.weather)
-        s.sections = d.map(Self.sections) ?? day.sections
+        s.sections = Self.menu(d, offset: offset, previous: day.sections)
         served = h ?? []
         servedDate = date
         s.habits = habitTiles()
@@ -233,15 +233,25 @@ final class TodayModel {
 
     // MARK: Building the day
 
-    /// Monday to Sunday of this week: food, money, the band and the habits.
-    private func loadWeek() async -> Week {
+    /// Monday to Sunday of this week: food, money, the band and the habits;
+    /// nil when none of them answered, so the week shown before stays.
+    private func loadWeek() async -> Week? {
         let i = BodyModel.weekdayIndex(.now)
         let monday = Day.string(-i), sunday = Day.string(6 - i)
         async let f: FoodWeek? = fetch("food/week", ["from": monday, "tz": Day.zone])
         async let m: MoneyReport? = fetch("money/reports/period", ["kind": "week", "date": Day.string(), "tz": Day.zone])
         async let s: [FitnessSummary]? = fetch("fitness/summary", ["from": monday, "to": sunday])
         async let h: [HabitDays]? = fetch("habits/days", ["from": monday, "to": sunday, "tz": Day.zone])
-        return await Self.week(f, m, s, h)
+        let (fw, mr, fs, hd) = await (f, m, s, h)
+        if fw == nil && mr == nil && fs == nil && hd == nil { return nil }
+        return Self.week(fw, mr, fs, hd)
+    }
+
+    /// The menu is about today: a digest of another day (the pills ask GET
+    /// today for their date) or no digest leaves the rows as they were.
+    nonisolated static func menu(_ d: TodayDigest?, offset: Int, previous: [Section]) -> [Section] {
+        guard offset == 0, let d else { return previous }
+        return sections(d)
     }
 
     /// The week from its four answers; a missing answer leaves its numbers out.
