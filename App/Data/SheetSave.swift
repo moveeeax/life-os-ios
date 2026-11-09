@@ -27,7 +27,9 @@ extension SheetModel {
         // A ledger row needs an account and a category of its kind.
         for r in on where r.kind == .spend {
             if r.accountId == nil {
-                problem = ("Нет счета", "Коснись строки траты и выбери счет, или заведи счет на сайте.")
+                let hint = r.currency.map { "Нет счета в \(Words.currency($0)). Заведи его на сайте или убери строку." }
+                    ?? "Коснись строки траты и выбери счет, или заведи счет на сайте."
+                problem = ("Нет счета", hint)
                 return
             }
             if r.categoryId == nil {
@@ -75,11 +77,21 @@ extension SheetModel {
         // Money
         let money = on.filter { $0.kind == .spend }
         if let job = moneyJob, !money.isEmpty {
-            let lines = money.compactMap { r in moneyLines[r.id].map { ledgerLine($0, r) } }
+            let lines = money.compactMap { r in
+                moneyLines[r.id].map { Self.ledgerLine($0, account: r.accountId ?? "", category: r.categoryId, phrase: text) }
+            }
             do {
                 let ids = try await created("POST", "money/parse/\(job)/accept", ["lines": lines])
+                // Accepted rows are pending until confirmed; one left pending
+                // waits in the site's inbox, and the sheet says so.
+                var pending = 0
                 for id in ids {
-                    _ = try? await parse.call("POST", "money/transactions/\(id)/confirm", [:], nil)
+                    do { _ = try await parse.call("POST", "money/transactions/\(id)/confirm", [:], nil) }
+                    catch { pending += 1 }
+                }
+                if pending > 0 {
+                    failures.append(Words.plural(pending, "трата ждет", "траты ждут", "трат ждут")
+                                    + " подтверждения на сайте")
                 }
                 undos += ids.map { .call(method: "DELETE", path: "money/transactions/\($0)") }
                 count += ids.count
@@ -167,7 +179,7 @@ extension SheetModel {
             return
         }
         var sub = parts.joined(separator: " · ")
-        if let f = failures.first { sub += " · не записано: " + f }
+        if !failures.isEmpty { sub += " · " + failures.joined(separator: " · ") }
         saved = ("Записано: \(Words.records(count))", sub)
         canUndo = undoable && !undos.isEmpty
         mode = .saved
@@ -180,6 +192,8 @@ extension SheetModel {
         saving = true
         defer { saving = false }
         var touched: Set<Kind> = []
+        var left: [Undo] = []
+        var failure: String?
         for u in undos {
             switch u {
             case let .call(method, path):
@@ -187,7 +201,10 @@ extension SheetModel {
                     _ = try await parse.call(method, path, [:], nil)
                 } catch LifeOS.Failure.transport {
                     Link.shared.outbox.send(Write(method, path))
-                }  catch {}
+                } catch {
+                    left.append(u)
+                    failure = failure ?? Parse.words(error)
+                }
                 if path.hasPrefix("food") { touched.insert(.food) }
                 if path.hasPrefix("money") { touched.insert(.spend) }
                 if path.hasPrefix("fitness") { touched.insert(.measure) }
@@ -196,7 +213,13 @@ extension SheetModel {
                 shell.food.addWater(ml: -ml)
             }
         }
-        undos = []
+        undos = left
+        if let failure {
+            // Some of it stays: the saved card stays, with what went wrong.
+            saved = ("Отменено не все", failure)
+            after(touched)
+            return
+        }
         clear()
         text = ""
         mode = .empty
@@ -229,15 +252,23 @@ extension SheetModel {
         return (r(line.kcal), r(line.proteinG), r(line.fatG), r(line.carbsG))
     }
 
-    /// A line of POST money/parse/{id}/accept (MoneyTransactionInput).
-    private func ledgerLine(_ l: MoneyParseLine, _ r: Proposal) -> [String: Any] {
+    /// A line of POST money/parse/{id}/accept (MoneyTransactionInput): the
+    /// amount as parsed, in the account's currency; what the receipt said
+    /// goes along as it came. The name falls back to the merchant, then to
+    /// the phrase, cut to the API's 200 characters.
+    nonisolated static func ledgerLine(_ l: MoneyParseLine, account: String, category: String?,
+                                       phrase: String) -> [String: Any] {
+        let name = l.name.isEmpty ? (l.merchant.isEmpty ? phrase : l.merchant) : l.name
         var j: [String: Any] = [
-            "type": l.type, "date": l.date, "account_id": r.accountId ?? "", "amount": l.amount,
-            "merchant": l.merchant, "source": "text",
-            "name": l.name.isEmpty ? (l.merchant.isEmpty ? text : l.merchant) : l.name,
+            "type": l.type, "date": l.date, "account_id": account, "amount": l.amount,
+            "merchant": String(l.merchant.prefix(200)), "source": "text", "name": String(name.prefix(200)),
         ]
         if let t = l.time { j["time"] = t }
-        if let c = r.categoryId { j["category_id"] = c }
+        if let c = category { j["category_id"] = c }
+        if let a = l.receiptAmount { j["receipt_amount"] = a }
+        if let c = l.receiptCurrency { j["receipt_currency"] = c }
+        if let f = l.fxNote, !f.isEmpty { j["fx_note"] = String(f.prefix(200)) }
+        if let n = l.note, !n.isEmpty { j["note"] = String(n.prefix(2000)) }
         return j
     }
 

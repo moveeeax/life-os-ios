@@ -139,7 +139,9 @@ final class BodyModel {
             && ro == nil && se == nil && ac == nil && re == nil
         if nothing && phase == .loading && link.offline { return }
 
-        week = Self.snapshot(summary: su ?? [], sleep: sl ?? [], body: bo ?? [], tape: ta ?? [],
+        // Tape written while offline waits in the outbox: shown already.
+        let taped = Self.withQueued(ta ?? [], effects: link.outbox.effects)
+        week = Self.snapshot(summary: su ?? [], sleep: sl ?? [], body: bo ?? [], tape: taped,
                              routines: ro ?? [], sessions: se ?? [], active: (ac ?? nil)?.id,
                              readiness: re, now: now)
         phase = .shown
@@ -273,10 +275,26 @@ final class BodyModel {
         return Readiness(score: score, words: words, caption: parts.joined(separator: " · "))
     }
 
+    /// The served measurements with those still in the outbox
+    /// (`Effect.measurement`) as rows of their day, so the list shows them.
+    nonisolated static func withQueued(_ tape: [TapeMeasurement], effects: [Effect]) -> [TapeMeasurement] {
+        let queued = effects.enumerated().compactMap { i, e -> TapeMeasurement? in
+            guard case let .measurement(date, v) = e else { return nil }
+            return TapeMeasurement(id: "queued-\(i)", date: date, waistCm: v["waist_cm"], chestCm: v["chest_cm"],
+                                   hipsCm: v["hips_cm"], neckCm: v["neck_cm"], armCm: v["arm_cm"],
+                                   thighCm: v["thigh_cm"])
+        }
+        // Newest first, like the served list: a queued row is newer than a
+        // served one of the same day, and `measures` keeps that order on ties.
+        return queued.reversed() + tape
+    }
+
     /// Each girth's latest value, in the order of the tape form, with the
     /// change since the girth was measured before. Rows come newest first.
     nonisolated static func measures(_ rows: [TapeMeasurement]) -> [Measure] {
-        let rows = rows.sorted { $0.date > $1.date }
+        // By date, newest first; rows of one day keep the order they came in.
+        let rows = rows.enumerated().sorted { ($0.element.date, $1.offset) > ($1.element.date, $0.offset) }
+            .map(\.element)
         let girths: [(String, String, KeyPath<TapeMeasurement, Double?>)] = [
             ("waist_cm", "Талия", \.waistCm), ("chest_cm", "Грудь", \.chestCm), ("hips_cm", "Бедра", \.hipsCm),
             ("neck_cm", "Шея", \.neckCm), ("arm_cm", "Рука", \.armCm), ("thigh_cm", "Бедро", \.thighCm),

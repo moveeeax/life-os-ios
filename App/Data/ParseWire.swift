@@ -60,6 +60,11 @@ struct MoneyParseLine: Decodable, Sendable, Equatable {
     let merchant: String
     let name: String
     let categoryId: String?
+    /// What the receipt said, when its currency is not the account's.
+    let receiptAmount: Double?
+    let receiptCurrency: String?
+    let fxNote: String?
+    let note: String?
     let confidence: Double
 }
 

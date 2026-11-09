@@ -170,6 +170,7 @@ struct InputSheet: View {
                 Button { withAnimation(.snappy) { model.toggle(row.id) } } label: {
                     Image(systemName: row.on ? "checkmark.circle.fill" : "circle")
                         .font(.system(size: 22)).foregroundStyle(row.on ? row.tint : Palette.ink3)
+                        .hitArea()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(row.on ? "Не записывать" : "Записать")
@@ -196,7 +197,7 @@ struct InputSheet: View {
     /// The account and the category of a money row.
     @ViewBuilder private func moneyMenu(_ row: Proposal) -> some View {
         Section("Счет") {
-            ForEach(shell.money.openAccounts) { a in
+            ForEach(model.accounts(for: row.id)) { a in
                 Button { model.setAccount(a.id, for: row.id) } label: {
                     if a.id == row.accountId { Label(a.name, systemImage: "checkmark") } else { Text(a.name) }
                 }
@@ -271,12 +272,36 @@ struct InputSheet: View {
             }
             Spacer()
             if model.canUndo {
-                Button("Отменить") { Task { await model.undo() } }
-                    .font(Typo.meta.weight(.semibold)).foregroundStyle(Palette.ink)
+                Button { Task { await model.undo() } } label: {
+                    Text("Отменить").hitArea()
+                }
+                .font(Typo.meta.weight(.semibold)).foregroundStyle(Palette.ink)
             }
         }
         .padding(Space.l)
         .background(Palette.fog, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+    }
+}
+
+extension View {
+    /// Taps land within a 44 × 44 pt square around a smaller mark, while the
+    /// mark keeps its own size in the layout (the padding is given back).
+    func hitArea(_ side: CGFloat = Radius.tap) -> some View {
+        modifier(HitArea(side: side))
+    }
+}
+
+private struct HitArea: ViewModifier {
+    let side: CGFloat
+    @State private var size: CGSize = .zero
+
+    func body(content: Content) -> some View {
+        let dx = max(0, (side - size.width) / 2), dy = max(0, (side - size.height) / 2)
+        content
+            .onGeometryChange(for: CGSize.self, of: { $0.size }) { size = $0 }
+            .padding(.horizontal, dx).padding(.vertical, dy)
+            .contentShape(Rectangle())
+            .padding(.horizontal, -dx).padding(.vertical, -dy)
     }
 }
 

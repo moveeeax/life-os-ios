@@ -166,4 +166,18 @@ private let fixtureSessions = Data("""
         #expect(s.routines[2].note == "без дня")
         #expect(s.bandEmpty)
     }
+
+    @Test func queuedTapeIsShown() {
+        let served = try! Wire.decode([TapeMeasurement].self, from: fixtureMeasures)
+        let today = Day.string()
+        let tape = BodyModel.withQueued(served, effects: [
+            .water(date: today, ml: 250),
+            .measurement(date: today, values: ["waist_cm": 81.5, "neck_cm": 37]),
+        ])
+        let m = BodyModel.measures(tape)
+        #expect(m.first { $0.id == "waist_cm" }?.value == Num.dec(81.5, 1) + " см")
+        #expect(m.first { $0.id == "waist_cm" }?.note.hasPrefix("сегодня") == true)
+        #expect(m.first { $0.id == "neck_cm" }?.value == Num.dec(37, 1) + " см")
+        #expect(BodyModel.withQueued(served, effects: []).count == served.count)
+    }
 }

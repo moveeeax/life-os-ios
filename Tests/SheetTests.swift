@@ -19,6 +19,12 @@ final class FakeAPI {
 
     private(set) var sent: [Sent] = []
     var tasks: String = "[]"
+    /// POST money/transactions/{id}/confirm answers 500.
+    var failConfirm = false
+    /// DELETE answers 500.
+    var failDelete = false
+    /// Each GET of a parse job waits this long.
+    var delay: Duration = .zero
 
     var paths: [String] { sent.map { "\($0.method) \($0.path)" } }
 
@@ -29,6 +35,10 @@ final class FakeAPI {
     func call(_ m: String, _ path: String, _ q: [String: String], _ body: Data?) async throws -> Data {
         sent.append(Sent(method: m, path: path, query: q,
                          json: body.flatMap { try? JSONSerialization.jsonObject(with: $0) }))
+        if m == "GET" && delay > .zero { try await Task.sleep(for: delay) }
+        if failConfirm && path.hasSuffix("/confirm") || failDelete && m == "DELETE" {
+            throw LifeOS.Failure.api(status: 500, code: "internal_error", message: "")
+        }
         switch (m, path) {
         case ("POST", "food/parse"): return Data(#"{"data": {"id": "f1", "status": "queued"}}"#.utf8)
         case ("POST", "money/parse"): return Data(#"{"data": {"id": "m1", "status": "queued"}}"#.utf8)
@@ -208,5 +218,104 @@ struct SheetTests {
         let saved = SheetModel.demo(.saved, kind: .auto, shell: shell)
         #expect(saved.saved?.title == "Записано: 2 записи")
         #expect(saved.canUndo)
+    }
+
+    // MARK: Review fixes
+
+    private static let accounts: [MoneyAccount] = [
+        .init(id: "cash", name: "Наличные", bank: "", kind: "cash", currency: "KZT", balance: 0, archived: false),
+        .init(id: "kaspi", name: "Kaspi", bank: "Kaspi", kind: "card", currency: "KZT", balance: 0, archived: false),
+        .init(id: "usd", name: "Freedom USD", bank: "Freedom", kind: "card", currency: "USD", balance: 0, archived: false),
+    ]
+
+    private static func line(account: String? = nil, receipt: String? = nil, name: String = "кофе") -> MoneyParseLine {
+        let json = """
+        {"data": {"type": "expense", "date": "2026-11-09", "time": null,
+          "account_id": \(account.map { "\"\($0)\"" } ?? "null"), "amount": 2400, "merchant": "",
+          "name": "\(name)", "category_id": null, "receipt_amount": \(receipt == nil ? "null" : "5"),
+          "receipt_currency": \(receipt.map { "\"\($0)\"" } ?? "null"), "fx_note": "по курсу 480",
+          "confidence": 0.8, "note": "чек"}}
+        """
+        return try! Wire.decode(MoneyParseLine.self, from: Data(json.utf8))
+    }
+
+    @Test func theCurrencyComesFromTheParseNotTheChosenAccount() {
+        let a = Self.accounts
+        #expect(SheetModel.currency(Self.line(account: "usd"), accounts: a, fallback: a[1]) == "USD")
+        #expect(SheetModel.currency(Self.line(receipt: "EUR"), accounts: a, fallback: a[1]) == "EUR")
+        #expect(SheetModel.currency(Self.line(), accounts: a, fallback: a[1]) == "KZT")
+        #expect(SheetModel.currency(Self.line(), accounts: a, fallback: nil) == nil)
+    }
+
+    @Test func theMenuOffersOnlyAccountsInTheRowsCurrency() {
+        let a = Self.accounts
+        #expect(SheetModel.choices("KZT", a).map(\.id) == ["kaspi", "cash"])
+        #expect(SheetModel.choices("USD", a).map(\.id) == ["usd"])
+        #expect(SheetModel.choices("EUR", a).isEmpty)
+    }
+
+    @Test func anAccountInAnotherCurrencyIsRefused() async {
+        let api = FakeAPI()
+        let m = SheetModel(kind: .spend, mode: .empty, shell: Shell(), parse: api.parse, after: { _ in })
+        m.text = "кофе 2400"
+        await m.submit()
+        let before = m.rows[0]
+        m.setAccount("usd", for: before.id)   // not among the accounts the shell has in its currency
+        #expect(m.rows[0].accountId == before.accountId)
+        #expect(m.rows[0].value == before.value)
+    }
+
+    @Test func theLedgerLineCarriesTheReceipt() {
+        let j = SheetModel.ledgerLine(Self.line(receipt: "USD"), account: "kaspi", category: "c1", phrase: "кофе")
+        #expect(j["amount"] as? Double == 2400)
+        #expect(j["account_id"] as? String == "kaspi")
+        #expect(j["receipt_amount"] as? Double == 5)
+        #expect(j["receipt_currency"] as? String == "USD")
+        #expect(j["fx_note"] as? String == "по курсу 480")
+        #expect(j["note"] as? String == "чек")
+        let long = SheetModel.ledgerLine(Self.line(name: ""), account: "kaspi", category: nil,
+                                         phrase: String(repeating: "а", count: 300))
+        #expect((long["name"] as? String)?.count == 200)
+        #expect(long["receipt_currency"] == nil)
+    }
+
+    @Test func aFailedConfirmIsSaid() async {
+        let api = FakeAPI()
+        api.failConfirm = true
+        let m = SheetModel(kind: .spend, mode: .empty, shell: Shell(), parse: api.parse, after: { _ in })
+        m.text = "кофе 2400"
+        await m.submit()
+        await m.save()
+        #expect(m.mode == .saved)
+        #expect(m.saved?.sub.contains("1 трата ждет подтверждения на сайте") == true)
+    }
+
+    @Test func aSecondSubmitWaitsForTheFirst() async {
+        let api = FakeAPI()
+        api.delay = .milliseconds(30)
+        let m = SheetModel(kind: .food, mode: .empty, shell: Shell(), parse: api.parse, after: { _ in })
+        m.text = "кофе с сырником"
+        let first = Task { await m.submit() }
+        while m.mode != .parsing { await Task.yield() }
+        m.text = "другое"
+        await m.submit()          // ignored: the first is still parsing
+        m.choose(.spend)          // the kind changes, no new parse
+        await first.value
+        #expect(api.paths.filter { $0.hasPrefix("POST") }.count == 1)
+        #expect(m.rows.count == 1)
+        #expect(m.rows.first?.kind == .food)
+    }
+
+    @Test func aFailedUndoKeepsTheCard() async {
+        let api = FakeAPI()
+        let m = SheetModel(kind: .measure, mode: .empty, shell: Shell(), parse: api.parse, after: { _ in })
+        m.text = "талия 84"
+        await m.submit()
+        await m.save()
+        api.failDelete = true
+        await m.undo()
+        #expect(m.mode == .saved)
+        #expect(m.saved?.title == "Отменено не все")
+        #expect(m.canUndo)
     }
 }
