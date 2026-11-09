@@ -4,14 +4,16 @@ struct BodyScreen: View {
     @Environment(Shell.self) private var shell
     @State private var part = 0
 
+    private var w: BodyModel.Snapshot { shell.body.week }
+
     var body: some View {
         Page(title: "Тело", note: "неделя", mood: .bright) {
             Pills(items: ["Сводка", "Тренировки", "Замеры"], selected: $part)
             if shell.load == .loading {
                 Placeholder(height: 200)
             } else if shell.load == .empty {
-                EmptyBlock(text: "Браслет еще ничего не прислал. Сон, шаги и пульс появятся после синхронизации Mi Fitness.")
-                EmptyBlock(text: "Замеров сантиметром нет.", action: "Первый замер") { shell.open(.measure) }
+                bandEmpty
+                tapeEmpty
             } else {
                 switch part {
                 case 1: training
@@ -22,42 +24,60 @@ struct BodyScreen: View {
         }
     }
 
+    private var bandEmpty: some View {
+        EmptyBlock(text: "Браслет еще ничего не прислал. Сон, шаги и пульс появятся после синхронизации Mi Fitness.")
+    }
+
+    private var tapeEmpty: some View {
+        EmptyBlock(text: "Замеров сантиметром нет.", action: "Первый замер") { shell.open(.measure) }
+    }
+
     // MARK: Summary
 
     @ViewBuilder private var summary: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text("7 ч 12").font(Typo.hero).foregroundStyle(Palette.ink)
-            Text("сна").font(Typo.number(17, .medium)).foregroundStyle(Palette.ink3)
-            Spacer()
-            Text("глубокий 1 ч 38").font(Typo.meta).foregroundStyle(Palette.ink2)
+        if w.bandEmpty {
+            bandEmpty
+        } else {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(w.sleepMinutes.map(Words.duration) ?? "—").font(Typo.hero).foregroundStyle(Palette.ink)
+                Text("сна").font(Typo.number(17, .medium)).foregroundStyle(Palette.ink3)
+                Spacer()
+                if let deep = w.deepMinutes {
+                    Text("глубокий " + Words.duration(deep)).font(Typo.meta).foregroundStyle(Palette.ink2)
+                }
+            }
+            Spark(values: w.sleep7, tint: Palette.body, bars: true).frame(height: 44)
         }
-        Spark(values: Sample.sleep, tint: Palette.body, bars: true).frame(height: 44)
 
         if shell.aniWants {
             AniLine(text: "Талию не мерили 12 дней. Сделаем сегодня?", action: "Замер") { shell.open(.measure) }
         }
 
-        Grid(horizontalSpacing: Space.l, verticalSpacing: Space.l) {
-            GridRow {
-                metric("81,4", "кг", "вес · −1,0 за 7 дней", Sample.weight)
-                metric(Num.int(3900), "", "шагов · цель 8 000", Sample.steps, bars: true)
-            }
-            GridRow {
-                metric("58", "уд/мин", "пульс в покое", Sample.pulse)
-                metric("72", "", "готовность к тренировке", [60, 66, 58, 70, 74, 69, 72])
+        if !w.bandEmpty {
+            Grid(horizontalSpacing: Space.l, verticalSpacing: Space.l) {
+                GridRow {
+                    metric(w.weight.map { Num.dec($0) } ?? "—", "кг", weightCaption, w.weight7)
+                    metric(w.steps.map(Num.int) ?? "—", "", "шагов · цель " + plain(Num.int(BodyModel.stepsGoal)),
+                           w.steps7, bars: true)
+                }
+                GridRow {
+                    metric(w.pulse.map(String.init) ?? "—", "уд/мин", "пульс в покое", w.pulse7)
+                    metric(w.readiness?.score.map(String.init) ?? "—", "", "готовность к тренировке", w.readiness7)
+                }
             }
         }
 
-        BlockTitle(title: "Неделя тренировок", trailing: "0 из 4 · сегодня ноги")
+        BlockTitle(title: "Неделя тренировок", trailing: weekLine)
         week
         Button { withAnimation(.snappy) { shell.workout = true } } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Ноги, 18:30").font(Typo.bodyStrong)
-                    Text("Присед, румынская тяга, выпады · ~55 мин").font(Typo.meta).foregroundStyle(Palette.ink2)
+                    Text(startTitle).font(Typo.bodyStrong)
+                    Text(startNote).font(Typo.meta).foregroundStyle(Palette.ink2)
                 }
                 Spacer()
-                Text("Начать").font(Typo.meta.weight(.semibold)).foregroundStyle(Palette.onInk)
+                Text(w.activeSessionId == nil ? "Начать" : "Продолжить")
+                    .font(Typo.meta.weight(.semibold)).foregroundStyle(Palette.onInk)
                     .padding(.horizontal, 16).frame(height: 40).background(Palette.ink, in: Capsule())
             }
             .foregroundStyle(Palette.ink)
@@ -66,6 +86,34 @@ struct BodyScreen: View {
         }
         .buttonStyle(.plain)
     }
+
+    /// "вес · −1,0 за 7 дней".
+    private var weightCaption: String {
+        guard let d = w.weightDelta7, abs(d) >= 0.05 else { return "вес" }
+        return "вес · " + (d < 0 ? "\u{2212}" : "+") + Num.dec(abs(d)) + " за 7 дней"
+    }
+
+    /// "0 из 4 · сегодня ноги".
+    private var weekLine: String {
+        let done = w.weekDone.filter { $0 }.count, planned = w.weekPlan.filter { $0 }.count
+        let head = planned == 0 ? Words.plural(done, "тренировка", "тренировки", "тренировок") : "\(done) из \(planned)"
+        return head + (w.todayRoutine.map { " · сегодня " + $0.name.lowercased() } ?? "")
+    }
+
+    /// "Ноги, 18:30".
+    private var startTitle: String {
+        if let r = w.todayRoutine { return r.name + (r.time.map { ", " + $0 } ?? "") }
+        return w.activeSessionId == nil ? "Свободная тренировка" : "Тренировка"
+    }
+
+    /// "Присед, румынская тяга, выпады · ~55 мин".
+    private var startNote: String {
+        if let r = w.todayRoutine { return r.exercises + (r.minutes.map { " · ~\($0) мин" } ?? "") }
+        return w.activeSessionId == nil ? "на сегодня в плане ничего" : "идет сейчас"
+    }
+
+    /// The design's figures keep plain spaces between thousands.
+    private func plain(_ s: String) -> String { s.replacingOccurrences(of: "\u{202F}", with: " ") }
 
     private func metric(_ value: String, _ unit: String, _ caption: String, _ values: [Double], bars: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -81,16 +129,22 @@ struct BodyScreen: View {
 
     private var week: some View {
         HStack(spacing: 6) {
-            ForEach(Array(["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].enumerated()), id: \.offset) { i, d in
-                // Monday is today: nothing done yet; planned days are rings,
-                // today's is filled, a done day would be solid with a tick.
-                let planned = [true, false, true, false, true, false, true]
+            ForEach(Array(BodyModel.weekdays.enumerated()), id: \.offset) { i, d in
+                // Planned days are rings, today's is filled, a done day is
+                // solid with a tick.
+                let today = i == w.today, done = w.weekDone[i]
                 VStack(spacing: 6) {
-                    Text(d).font(Typo.caption).foregroundStyle(i == 0 ? Palette.ink : Palette.ink2)
+                    Text(d).font(Typo.caption).foregroundStyle(today ? Palette.ink : Palette.ink2)
                     Circle()
-                        .fill(i == 0 ? Palette.body.opacity(0.22) : .clear)
-                        .overlay(Circle().strokeBorder(planned[i] ? Palette.body : Palette.line,
-                                                       lineWidth: i == 0 ? 2.5 : 1.5))
+                        .fill(done ? Palette.body : today ? Palette.body.opacity(0.22) : .clear)
+                        .overlay(Circle().strokeBorder(w.weekPlan[i] || done ? Palette.body : Palette.line,
+                                                       lineWidth: today ? 2.5 : 1.5))
+                        .overlay {
+                            if done {
+                                Image(systemName: "checkmark").font(.system(size: 13, weight: .bold))
+                                    .foregroundStyle(.white)
+                            }
+                        }
                         .frame(width: 34, height: 34)
                 }
                 .frame(maxWidth: .infinity)
@@ -100,25 +154,27 @@ struct BodyScreen: View {
 
     @ViewBuilder private var training: some View {
         week
-        Card {
-            ForEach(Array([("Пн", "Ноги", "сегодня, 18:30"), ("Ср", "Спина и бицепс", "был 4 нояб. · 52 мин"),
-                           ("Пт", "Грудь и плечи", "был 6 нояб. · 48 мин"), ("Вс", "Кардио 30 мин", "был 8 нояб.")]
-                .enumerated()), id: \.offset) { i, w in
-                Row(leading: w.0, title: w.1, subtitle: w.2, first: i == 0) {
-                    Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink3)
+        if !w.routines.isEmpty {
+            Card {
+                ForEach(Array(w.routines.enumerated()), id: \.element.id) { i, r in
+                    Row(leading: r.day, title: r.name, subtitle: r.note, first: i == 0) {
+                        Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink3)
+                    }
                 }
             }
         }
     }
 
     @ViewBuilder private var measures: some View {
-        Card {
-            ForEach(Array([("Талия", "84,0 см", "28 окт. · −1,5"), ("Грудь", "102 см", "28 окт."),
-                           ("Бедра", "98 см", "28 окт."), ("Шея", "39 см", "12 окт."), ("Рука", "35,5 см", "12 окт.")]
-                .enumerated()), id: \.offset) { i, m in
-                Row(title: m.0, subtitle: m.2, first: i == 0) {
-                    Text(m.1).font(Typo.row).foregroundStyle(Palette.ink)
-                    PlusButton { shell.open(.measure) }
+        if w.measures.isEmpty {
+            tapeEmpty
+        } else {
+            Card {
+                ForEach(Array(w.measures.enumerated()), id: \.element.id) { i, m in
+                    Row(title: m.title, subtitle: m.note, first: i == 0) {
+                        Text(m.value).font(Typo.row).foregroundStyle(Palette.ink)
+                        PlusButton { shell.open(.measure) }
+                    }
                 }
             }
         }

@@ -99,6 +99,7 @@ final class Shell {
 
     private(set) var today: TodayModel
     private(set) var food: FoodModel
+    private(set) var body: BodyModel
     private(set) var money: MoneyModel
 
     init() {
@@ -123,6 +124,7 @@ final class Shell {
         hour = d.string(forKey: "hour").flatMap(Int.init) ?? Calendar.current.component(.hour, from: .now)
         today = TodayModel(demo: demo)
         food = FoodModel(demo: demo)
+        body = BodyModel(demo: demo)
         money = MoneyModel(demo: demo)
     }
 
@@ -140,13 +142,18 @@ final class Shell {
             if offline { return .offline }
             return food.day.empty ? .empty : .ready
         }
+        if !workout && tab == .body {
+            if body.phase == .loading { return .loading }
+            if offline { return .offline }
+            return body.week.empty ? .empty : .ready
+        }
         if !workout && tab == .money {
             if money.phase == .loading { return .loading }
             if offline { return .offline }
             return money.month.empty ? .empty : .ready
         }
-        // Body and the workout still draw the example data;
-        // their models come in their own steps.
+        // The workout still draws the example data; its model comes in
+        // its own step.
         return offline ? .offline : .ready
     }
 
@@ -186,8 +193,9 @@ final class Shell {
         Link.shared.outbox.flush()
         async let a: Void = self.today.reload()
         async let b: Void = self.food.reload()
-        async let c: Void = self.money.reload()
-        _ = await (a, b, c)
+        async let c: Void = self.body.reload()
+        async let d: Void = self.money.reload()
+        _ = await (a, b, c, d)
     }
 
     /// The OfflineStrip's "Повторить".
@@ -207,6 +215,7 @@ final class Shell {
         Link.shared.forget()
         today = TodayModel(demo: false)
         food = FoodModel(demo: false)
+        body = BodyModel(demo: false)
         money = MoneyModel(demo: false)
         Task { await LifeOS.shared.logout() }
     }

@@ -38,9 +38,4 @@ enum Sample {
         .init(title: "Поездки", note: "Тбилиси через 18 дней"),
         .init(title: "Заметки", note: "Входящее: 5"),
     ]
-
-    static let sleep: [Double] = [6.5, 7.1, 5.9, 7.4, 6.8, 7.9, 7.2]
-    static let weight: [Double] = [82.4, 82.1, 82.3, 81.8, 81.9, 81.6, 81.4]
-    static let steps: [Double] = [6200, 9100, 4300, 11200, 8700, 7600, 3900]
-    static let pulse: [Double] = [61, 60, 62, 59, 58, 59, 58]
 }
