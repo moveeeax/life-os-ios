@@ -1,0 +1,136 @@
+import Foundation
+
+/// The Life OS API as the site's own page uses it: a session in cookies set by
+/// POST /auth/login (access for 15 minutes, refresh for 7 days), rotated by
+/// POST /auth/refresh, and the double-submit CSRF token (the csrf-token cookie
+/// echoed in X-CSRF-Token) on every mutation. Ani's routes refuse API keys.
+@MainActor
+final class LifeOS {
+    enum Failure: Error {
+        /// No session and no saved login: the user has to sign in.
+        case signedOut
+        /// The server's error code and message (`{error, message}`).
+        case api(status: Int, code: String, message: String)
+        case transport(Error)
+    }
+
+    static let shared = LifeOS()
+
+    private let base = URL(string: "https://life-os.tarassov.me/api/v1/")!
+    private let session: URLSession
+
+    private init() {
+        let config = URLSessionConfiguration.default
+        config.httpCookieStorage = .shared
+        config.httpCookieAcceptPolicy = .always
+        session = URLSession(configuration: config)
+    }
+
+    // MARK: Session
+
+    /// Signs in and keeps the login for later.
+    func login(email: String, password: String) async throws {
+        _ = try await raw("POST", "auth/login", json: ["email": email, "password": password], retry: false)
+        Keychain.save(.init(email: email, password: password))
+    }
+
+    func logout() async {
+        _ = try? await raw("POST", "auth/logout", json: [:], retry: false)
+        Keychain.clear()
+        for cookie in HTTPCookieStorage.shared.cookies(for: base) ?? [] {
+            HTTPCookieStorage.shared.deleteCookie(cookie)
+        }
+    }
+
+    /// True when a call can be made: the session is alive, or comes back by
+    /// refresh or by the saved login.
+    func ready() async -> Bool {
+        (try? await raw("GET", "auth/me")) != nil
+    }
+
+    // MARK: Calls
+
+    /// A call whose JSON answer is `{data: T}`.
+    func data<T: Decodable>(_ method: String, _ path: String, json: [String: Any]? = nil) async throws -> T {
+        let (body, _) = try await raw(method, path, json: json)
+        return try JSONDecoder().decode(Envelope<T>.self, from: body).data
+    }
+
+    /// A call's raw answer and its content type.
+    func bytes(_ method: String, _ path: String) async throws -> (Data, String?) {
+        try await raw(method, path)
+    }
+
+    /// One call; on 401 the session is refreshed (or signed in again with the
+    /// saved login) and the call made once more.
+    private func raw(_ method: String, _ path: String, json: [String: Any]? = nil,
+                     retry: Bool = true) async throws -> (Data, String?) {
+        let (data, response) = try await send(method, path, json: json)
+        if response.statusCode == 401 && retry {
+            try await renew()
+            return try await raw(method, path, json: json, retry: false)
+        }
+        guard (200..<300).contains(response.statusCode) else {
+            struct Body: Decodable { let error: String?; let message: String? }
+            let body = try? JSONDecoder().decode(Body.self, from: data)
+            if response.statusCode == 401 { throw Failure.signedOut }
+            throw Failure.api(status: response.statusCode, code: body?.error ?? "http_\(response.statusCode)",
+                              message: body?.message ?? "")
+        }
+        return (data, response.value(forHTTPHeaderField: "Content-Type"))
+    }
+
+    private func renew() async throws {
+        let (_, refreshed) = try await send("POST", "auth/refresh", json: [:])
+        if refreshed.statusCode == 200 { return }
+        guard let login = Keychain.load() else { throw Failure.signedOut }
+        let (_, signed) = try await send("POST", "auth/login",
+                                         json: ["email": login.email, "password": login.password])
+        guard signed.statusCode == 200 else { throw Failure.signedOut }
+    }
+
+    private func send(_ method: String, _ path: String, json: [String: Any]?) async throws -> (Data, HTTPURLResponse) {
+        var request = URLRequest(url: base.appending(path: path))
+        request.httpMethod = method
+        if let json {
+            request.httpBody = try JSONSerialization.data(withJSONObject: json)
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        if method != "GET", let token = HTTPCookieStorage.shared.cookies(for: base)?
+            .first(where: { $0.name == "csrf-token" })?.value {
+            request.setValue(token, forHTTPHeaderField: "X-CSRF-Token")
+        }
+        do {
+            let (data, response) = try await session.data(for: request)
+            return (data, response as! HTTPURLResponse)
+        } catch {
+            throw Failure.transport(error)
+        }
+    }
+}
+
+/// The API's answer: `{data: T}`.
+private struct Envelope<T: Decodable>: Decodable {
+    let data: T
+}
+
+/// One exchange with Ani's agent (AniTurn in the site's openapi.yaml).
+struct Turn: Decodable, Identifiable {
+    let id: String
+    let status: String
+    let text: String
+    let reply: String?
+    let error: String?
+    let actions: [Action]
+
+    var open: Bool { status == "queued" || status == "running" }
+}
+
+/// A change her agent proposed; it is made only on the user's Confirm.
+struct Action: Decodable, Identifiable {
+    let id: String
+    let kind: String
+    let summary: String
+    let status: String
+    let error: String?
+}

@@ -70,4 +70,7 @@ enum Shape {
     static let blink = "Blink"
     static let smileLeft = "mouthSmileLeft"
     static let smileRight = "mouthSmileRight"
+    /// The vowels the lips take while she speaks.
+    static let vowels = ["A", "I", "U", "E", "O"]
+    static let required = [blink, smileLeft, smileRight] + vowels
 }

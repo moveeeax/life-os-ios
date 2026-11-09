@@ -147,6 +147,8 @@ final class Life {
 
     /// The clip playing now, if any.
     var current: String? { playing?.name }
+    /// Her mouth while she speaks (Voice).
+    var mouth = Voice.Mouth()
 
     init?() {
         guard let skeleton = SiteSkeleton() else { return nil }
@@ -233,7 +235,8 @@ final class Life {
 
         // Head: a slow sway over the standing leg.
         pose(Bone.neck, 0, 0, -wgt * 0.03)
-        pose(Bone.head, Float(sin(t * 0.7)) * 0.02, 0, Float(sin(t * 0.45)) * 0.05 - wgt * 0.04)
+        // Speaking, the head nods a little with the stress of the words.
+        pose(Bone.head, Float(sin(t * 0.7)) * 0.02 + mouth.open * 0.05, 0, Float(sin(t * 0.45)) * 0.05 - wgt * 0.04)
 
         // A blink every three to six seconds, a soft smile.
         let d = t - blinkAt
@@ -243,7 +246,10 @@ final class Life {
         } else if d >= 0.16 {
             blinkAt = t + .random(in: 3...6)
         }
-        let face: [String: Float] = [Shape.blink: blink, Shape.smileLeft: 0.3, Shape.smileRight: 0.3]
+        let smile = 0.3 - mouth.open * 0.15
+        let vowels = [mouth.a, mouth.i, mouth.u, mouth.e, mouth.o]
+        var face: [String: Float] = [Shape.blink: blink, Shape.smileLeft: smile, Shape.smileRight: smile]
+        for (name, w) in zip(Shape.vowels, vowels) { face[name] = w * 0.8 }
 
         applyClip(dt)
         ground()

@@ -5,7 +5,6 @@ struct LifeOSApp: App {
     var body: some Scene {
         WindowGroup {
             AniView()
-                .ignoresSafeArea()
         }
     }
 }

@@ -1,16 +1,17 @@
 import RealityKit
 import SwiftUI
 
-/// The whole screen: Ani at full height, living as on the site. A horizontal
-/// drag turns her round, a tap greets.
+/// The whole screen: Ani at full height, living as on the site, and the talk
+/// with her over it (ChatView). A horizontal drag turns her round, a tap greets.
 struct AniView: View {
     @State private var update: EventSubscription?
     @State private var player: Player?
     @State private var spin = Spin()
+    @State private var chat = Chat()
     @State private var status = "Loading Ani…"
 
     var body: some View {
-        ZStack(alignment: .bottom) {
+        ZStack {
             RealityView { content in
                 content.camera = .virtual
 
@@ -38,7 +39,8 @@ struct AniView: View {
                     return
                 }
                 // Every name the code asks for, against the model (Bones.swift).
-                let missing = Bone.required.filter { rig.joint($0) == nil } + (face == nil ? [Shape.blink] : [])
+                let missing = Bone.required.filter { rig.joint($0) == nil }
+                    + Shape.required.filter { !(face?.has($0) ?? false) }
                 guard missing.isEmpty else {
                     status = "Not in the model: " + missing.joined(separator: ", ")
                     return
@@ -48,7 +50,7 @@ struct AniView: View {
                     return
                 }
                 let springs = Self.physical().flatMap { Springs(rig: rig, physical: $0) }
-                let player = Player(rig: rig, springs: springs, life: life, face: face)
+                let player = Player(rig: rig, springs: springs, life: life, face: face, voice: chat.voice)
                 let spin = self.spin
                 self.player = player
                 status = springs == nil ? "No springs: Resources/rig.json missing" : ""
@@ -59,17 +61,33 @@ struct AniView: View {
                 }
             }
             .background(Color(white: 0.92))
+            .ignoresSafeArea()
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { spin.drag(to: $0.translation.width) }
-                    .onEnded { _ in if spin.release() { player?.greet() } }
+                    .onEnded { _ in
+                        if spin.release() {
+                            hideKeyboard()
+                            player?.greet()
+                        }
+                    }
             )
 
-            Text(status)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .padding()
+            ChatView(chat: chat)
+
+            if !status.isEmpty {
+                Text(status)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .padding(.top, 8)
+            }
         }
+        .task { await chat.start() }
+    }
+
+    private func hideKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
     /// The skirts, frills and bows are single-sided in the PMX: once the springs
@@ -171,6 +189,8 @@ final class Face {
         }
         return nil
     }
+
+    func has(_ name: String) -> Bool { weights[name] != nil }
 
     func set(_ values: [String: Float]) {
         guard var component = model.components[BlendShapeWeightsComponent.self] else { return }

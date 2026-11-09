@@ -95,3 +95,19 @@ and the hair's sphere (`sphere_hair.bmp`) are not in the bucket, so the shadow
 is drawn by the shader. An added sphere is kept at 45% on cloth: at full
 strength the satin read as latex. Building the shader needs Xcode's Metal
 toolchain (`xcodebuild -downloadComponent MetalToolchain`).
+
+## Talking with her
+
+`App/LifeOS.swift` signs in to Life OS as the site's page does: the session in
+cookies from `POST /auth/login`, rotated by `/auth/refresh`, the csrf-token
+cookie echoed in `X-CSRF-Token` on mutations; on a 401 the session is renewed,
+or the login kept in the Keychain is used again. Ani's routes refuse API keys.
+
+`App/Chat.swift` follows the site's chat: `POST /ani/messages` queues a turn,
+`GET /ani/turns/{id}` is read every second for ten seconds, then every five,
+until it ends. The reply is spoken with `GET /ani/turns/{id}/speech` (MP3);
+`App/Voice.swift` plays it on AVAudioEngine and reads it for the lips as the
+site's voice.ts does (loudness opens the jaw, the spectral centroid picks the
+vowel A I U E O). A change her agent proposes is made only on a tap (`/confirm`,
+`/cancel`). `App/ChatView.swift` puts her reply in a bubble at the top and the
+field at the bottom.

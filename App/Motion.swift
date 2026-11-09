@@ -162,13 +162,15 @@ final class Player {
     private let springs: Springs?
     private let life: Life
     private let face: Face?
+    private let voice: Voice?
     private var clock: Double = 0
 
-    init(rig: Rig, springs: Springs?, life: Life, face: Face?) {
+    init(rig: Rig, springs: Springs?, life: Life, face: Face?, voice: Voice?) {
         self.rig = rig
         self.springs = springs
         self.life = life
         self.face = face
+        self.voice = voice
     }
 
     var current: String? { life.current }
@@ -177,6 +179,7 @@ final class Player {
 
     func step(_ dt: Double, yaw: Float) {
         clock += dt
+        if let voice { life.mouth = voice.read(Float(min(dt, 0.05))) }
         let (pose, shapes) = life.step(dt)
         var locals = rig.locals(for: pose)
         springs?.update(&locals, yaw: yaw, dt: dt, time: clock)
