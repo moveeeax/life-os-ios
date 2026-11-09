@@ -6,9 +6,11 @@ import VisionKit
 struct Scanner: View {
     let found: (String) -> Void
     @State private var code = ""
-    @FocusState private var focused: Bool
+    @State private var failed = false
 
-    private var camera: Bool { DataScannerViewController.isSupported && DataScannerViewController.isAvailable }
+    private var camera: Bool {
+        !failed && DataScannerViewController.isSupported && DataScannerViewController.isAvailable
+    }
 
     init(found: @escaping (String) -> Void) {
         self.found = found
@@ -16,7 +18,7 @@ struct Scanner: View {
 
     var body: some View {
         if camera {
-            CameraScanner(found: found)
+            CameraScanner(found: found) { failed = true }
                 .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
         } else {
             VStack(alignment: .leading, spacing: Space.l) {
@@ -25,7 +27,6 @@ struct Scanner: View {
                     .keyboardType(.numberPad)
                     .font(Typo.number(20, .medium))
                     .foregroundStyle(Palette.ink)
-                    .focused($focused)
                     .padding(.horizontal, Space.l)
                     .frame(minHeight: 54)
                     .background(Palette.paper, in: RoundedRectangle(cornerRadius: Radius.button, style: .continuous))
@@ -73,19 +74,46 @@ struct ScannerSheet: View {
     }
 }
 
-private struct CameraScanner: UIViewControllerRepresentable {
-    let found: (String) -> Void
+/// Holds the scanner as a child: scanning starts once the view is on screen
+/// (before that it can throw) and stops when it leaves.
+private final class ScanHost: UIViewController {
+    let scanner = DataScannerViewController(
+        recognizedDataTypes: [.barcode(symbologies: [.ean13, .ean8, .upce])],
+        qualityLevel: .balanced, recognizesMultipleItems: false, isHighFrameRateTrackingEnabled: false)
+    var failed: () -> Void = {}
 
-    func makeUIViewController(context: Context) -> DataScannerViewController {
-        let scanner = DataScannerViewController(
-            recognizedDataTypes: [.barcode(symbologies: [.ean13, .ean8, .upce])],
-            qualityLevel: .balanced, recognizesMultipleItems: false, isHighFrameRateTrackingEnabled: false)
-        scanner.delegate = context.coordinator
-        try? scanner.startScanning()
-        return scanner
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        addChild(scanner)
+        scanner.view.frame = view.bounds
+        scanner.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(scanner.view)
+        scanner.didMove(toParent: self)
     }
 
-    func updateUIViewController(_ controller: DataScannerViewController, context: Context) {}
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        do { try scanner.startScanning() } catch { failed() }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        scanner.stopScanning()
+    }
+}
+
+private struct CameraScanner: UIViewControllerRepresentable {
+    let found: (String) -> Void
+    let failed: () -> Void
+
+    func makeUIViewController(context: Context) -> UIViewController {
+        let host = ScanHost()
+        host.scanner.delegate = context.coordinator
+        host.failed = failed
+        return host
+    }
+
+    func updateUIViewController(_ controller: UIViewController, context: Context) {}
 
     func makeCoordinator() -> Coordinator { Coordinator(found: found) }
 

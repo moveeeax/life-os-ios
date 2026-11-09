@@ -147,7 +147,9 @@ final class FoodModel {
             let body = try JSONSerialization.data(withJSONObject: ["code": code])
             let data = try await LifeOS.shared.call("POST", "food/items/from-off", body: body)
             link.reached()
-            add(try Wire.decode(FoodItem.self, from: data))
+            let item = try Wire.decode(FoodItem.self, from: data)
+            guard phase == .shown else { return "Дневник еще загружается. Попробуй через секунду." }
+            add(item)
             return nil
         } catch LifeOS.Failure.api(let status, let code, _) where status == 404 && code == "off_product" {
             return "Штрихкод не найден в Open Food Facts"
