@@ -131,13 +131,15 @@ struct MoneyScreen: View {
     @Environment(Shell.self) private var shell
     @State private var part = 0
 
+    private var m: MoneyModel.Snapshot { shell.money.month }
+
     var body: some View {
-        Page(title: "Деньги", note: "ноябрь") {
+        Page(title: "Деньги", note: m.monthName) {
             Pills(items: ["Расходы", "Доходы", "Счета", "Бюджеты"], selected: $part)
             if shell.load == .loading {
                 Placeholder(height: 160)
             } else if shell.load == .empty {
-                EmptyBlock(text: "В ноябре трат пока нет. Напиши «кофе 1200» или пришли чек фото.",
+                EmptyBlock(text: "В \(m.monthIn) трат пока нет. Напиши «кофе 1200» или пришли чек фото.",
                            action: "Трата") { shell.open(.spend) }
             } else {
                 switch part {
@@ -153,29 +155,34 @@ struct MoneyScreen: View {
     /// Each currency has its own total; they are never added together.
     @ViewBuilder private var spending: some View {
         Ledger {
-            Figure(value: Num.int(186_400), unit: "₸", caption: "из 300\u{202F}000 · ноябрь", progress: 0.62,
-                   tint: Palette.money)
-            Figure(value: "240", unit: "$", caption: "из 600 · ноябрь", progress: 0.4, tint: Palette.money)
+            ForEach(m.totals.filter { $0.expense > 0 }, id: \.currency) { t in
+                Figure(value: Num.int(Int(t.expense.rounded())), unit: Words.currency(t.currency),
+                       caption: t.budget.map { "из \(Num.int(Int($0.rounded()))) · \(m.monthName)" } ?? m.monthName,
+                       progress: t.budget.map { $0 > 0 ? t.expense / $0 : 1 }, tint: Palette.money)
+            }
         }
-        Text("Сегодня 8 400 ₸ · вчера 12 900 ₸ и 24 $").font(Typo.meta).foregroundStyle(Palette.ink2)
+        if let line = m.todayLine {
+            Text(line).font(Typo.meta).foregroundStyle(Palette.ink2)
+        }
 
         Card {
-            ForEach(Array(Sample.categories.enumerated()), id: \.element.id) { i, c in
+            ForEach(Array(m.categories.enumerated()), id: \.element.id) { i, c in
                 Row(title: c.title, first: i == 0) {
-                    Text("\(Num.int(c.spent)) \(c.currency)").font(Typo.row)
+                    Text("\(Num.int(Int(c.spent.rounded()))) \(Words.currency(c.currency))").font(Typo.row)
                         .foregroundStyle((c.budget.map { c.spent > $0 } ?? false) ? Palette.alert : Palette.ink)
                     PlusButton { shell.open(.spend) }
                 }
             }
         }
 
-        BlockTitle(title: "Последние")
-        Card {
-            ForEach(Array([("13:20", "Кафе · Kaspi", "Капучино, сырник", "2 400 ₸"),
-                           ("09:05", "Транспорт · Kaspi", "Яндекс Go", "1 600 ₸"),
-                           ("вчера", "Подписки · Freedom", "iCloud+", "3 $")].enumerated()), id: \.offset) { i, t in
-                Row(leading: t.0, title: t.1, subtitle: t.2, first: i == 0) {
-                    Text(t.3).font(Typo.row).foregroundStyle(Palette.ink)
+        if !m.recent.isEmpty {
+            BlockTitle(title: "Последние")
+            Card {
+                ForEach(Array(m.recent.enumerated()), id: \.element.id) { i, t in
+                    Row(leading: t.leading, title: t.title, subtitle: t.subtitle.isEmpty ? nil : t.subtitle,
+                        first: i == 0) {
+                        Text(t.value).font(Typo.row).foregroundStyle(t.income ? Palette.money : Palette.ink)
+                    }
                 }
             }
         }
@@ -183,13 +190,18 @@ struct MoneyScreen: View {
 
     @ViewBuilder private var incomes: some View {
         Ledger {
-            Figure(value: Num.int(984_120), unit: "₸", caption: "доходы за ноябрь")
-            Figure(value: Num.int(1200), unit: "$", caption: "доходы за ноябрь")
+            ForEach(m.totals.filter { $0.income > 0 }, id: \.currency) { t in
+                Figure(value: Num.int(Int(t.income.rounded())), unit: Words.currency(t.currency),
+                       caption: "доходы за \(m.monthName)")
+            }
         }
-        Card {
-            ForEach(Array(Sample.incomes.enumerated()), id: \.element.id) { i, x in
-                Row(leading: x.date, title: x.title, first: i == 0) {
-                    Text("+\(x.amount) \(x.currency)").font(Typo.row).foregroundStyle(Palette.money)
+        if !m.incomes.isEmpty {
+            Card {
+                ForEach(Array(m.incomes.enumerated()), id: \.element.id) { i, x in
+                    Row(leading: x.leading, title: x.title, subtitle: x.subtitle.isEmpty ? nil : x.subtitle,
+                        first: i == 0) {
+                        Text(x.value).font(Typo.row).foregroundStyle(Palette.money)
+                    }
                 }
             }
         }
@@ -198,17 +210,22 @@ struct MoneyScreen: View {
     @ViewBuilder private var accounts: some View {
         Text("Остатки по счетам; итог по каждой валюте отдельно.").font(Typo.meta).foregroundStyle(Palette.ink2)
         Ledger {
-            Figure(value: Num.int(440_300), unit: "₸", caption: "2 счета")
-            Figure(value: Num.int(1840), unit: "$", caption: "1 счет")
-            Figure(value: "620", unit: "€", caption: "1 счет")
+            ForEach(m.balances, id: \.currency) { b in
+                Figure(value: Num.int(Int(b.total.rounded())), unit: Words.currency(b.currency),
+                       caption: Words.accounts(b.accounts.count))
+            }
         }
-        Card {
-            ForEach(Array(Sample.accounts.enumerated()), id: \.element.id) { i, a in
-                Row(title: a.title, subtitle: a.bank.isEmpty ? nil : a.bank, first: i == 0) {
-                    Text("\(a.balance) \(a.currency)").font(Typo.row).foregroundStyle(Palette.ink)
+        let all = m.balances.flatMap(\.accounts)
+        if !all.isEmpty {
+            Card {
+                ForEach(Array(all.enumerated()), id: \.element.id) { i, a in
+                    Row(title: a.title, subtitle: a.bank.isEmpty ? nil : a.bank, first: i == 0) {
+                        Text(a.balance).font(Typo.row).foregroundStyle(Palette.ink)
+                    }
                 }
             }
         }
+        // No flow for these yet (see the handoff): text, as in the design.
         HStack(spacing: Space.s) {
             ForEach(["Перевод", "Обмен", "Снять наличные"], id: \.self) { s in
                 Text(s).font(Typo.callout).foregroundStyle(Palette.ink)
@@ -219,19 +236,23 @@ struct MoneyScreen: View {
     }
 
     @ViewBuilder private var budgets: some View {
-        ForEach(Sample.categories.filter { $0.budget != nil }) { c in
-            let b = c.budget!
+        ForEach(m.budgets) { c in
+            let b = c.budget ?? 0
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(c.title).font(Typo.body).foregroundStyle(Palette.ink)
                     Spacer()
-                    Text("\(Num.int(c.spent)) / \(Num.int(b)) \(c.currency)").font(Typo.small)
+                    Text("\(Num.int(Int(c.spent.rounded()))) / \(Num.int(Int(b.rounded()))) \(Words.currency(c.currency))")
+                        .font(Typo.small)
                         .foregroundStyle(c.spent > b ? Palette.alert : Palette.ink2)
                 }
-                Progress(value: Double(c.spent) / Double(b), tint: Palette.money, height: 5)
+                Progress(value: b > 0 ? c.spent / b : 1, tint: Palette.money, height: 5)
             }
             .padding(.vertical, Space.xs)
         }
-        AniLine(text: "Кафе уже на 3 800 ₸ выше бюджета, а месяц прошел на треть.", action: nil, mood: .asking)
+        // Ani's cues come in their own step; until then only the example says this.
+        if shell.demo {
+            AniLine(text: "Кафе уже на 3 800 ₸ выше бюджета, а месяц прошел на треть.", action: nil, mood: .asking)
+        }
     }
 }

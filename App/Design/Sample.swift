@@ -16,52 +16,6 @@ enum Sample {
         ("19:30", "Рыба, картофель, салат", 560, false),
     ]
 
-    struct Category: Identifiable {
-        let id = UUID()
-        let title: String
-        let spent: Int
-        let currency: String
-        var budget: Int?
-    }
-
-    static let categories: [Category] = [
-        .init(title: "Еда", spent: 61_200, currency: "₸", budget: 90_000),
-        .init(title: "Кафе", spent: 23_800, currency: "₸", budget: 20_000),
-        .init(title: "Транспорт", spent: 9_600, currency: "₸", budget: 15_000),
-        .init(title: "Жилье", spent: 80_000, currency: "₸", budget: 80_000),
-        .init(title: "Здоровье", spent: 11_800, currency: "₸"),
-        .init(title: "Подписки", spent: 24, currency: "$", budget: 40),
-    ]
-
-    struct Account: Identifiable {
-        let id = UUID()
-        let title: String
-        let bank: String
-        let balance: String
-        let currency: String
-    }
-
-    static let accounts: [Account] = [
-        .init(title: "Kaspi Gold", bank: "Kaspi", balance: "412 300", currency: "₸"),
-        .init(title: "Наличные", bank: "", balance: "28 000", currency: "₸"),
-        .init(title: "Freedom USD", bank: "Freedom", balance: "1 840", currency: "$"),
-        .init(title: "Wise EUR", bank: "Wise", balance: "620", currency: "€"),
-    ]
-
-    struct Income: Identifiable {
-        let id = UUID()
-        let title: String
-        let date: String
-        let amount: String
-        let currency: String
-    }
-
-    static let incomes: [Income] = [
-        .init(title: "Зарплата", date: "5 нояб.", amount: "980 000", currency: "₸"),
-        .init(title: "Upwork, клиент A", date: "3 нояб.", amount: "1 200", currency: "$"),
-        .init(title: "Кэшбэк Kaspi", date: "1 нояб.", amount: "4 120", currency: "₸"),
-    ]
-
     struct Exercise: Identifiable {
         let id = UUID()
         let title: String

@@ -99,6 +99,7 @@ final class Shell {
 
     private(set) var today: TodayModel
     private(set) var food: FoodModel
+    private(set) var money: MoneyModel
 
     init() {
         let d = UserDefaults.standard
@@ -122,6 +123,7 @@ final class Shell {
         hour = d.string(forKey: "hour").flatMap(Int.init) ?? Calendar.current.component(.hour, from: .now)
         today = TodayModel(demo: demo)
         food = FoodModel(demo: demo)
+        money = MoneyModel(demo: demo)
     }
 
     /// What the screen in front shows besides its data.
@@ -138,7 +140,12 @@ final class Shell {
             if offline { return .offline }
             return food.day.empty ? .empty : .ready
         }
-        // Body, Money and the workout still draw the example data;
+        if !workout && tab == .money {
+            if money.phase == .loading { return .loading }
+            if offline { return .offline }
+            return money.month.empty ? .empty : .ready
+        }
+        // Body and the workout still draw the example data;
         // their models come in their own steps.
         return offline ? .offline : .ready
     }
@@ -179,7 +186,8 @@ final class Shell {
         Link.shared.outbox.flush()
         async let a: Void = self.today.reload()
         async let b: Void = self.food.reload()
-        _ = await (a, b)
+        async let c: Void = self.money.reload()
+        _ = await (a, b, c)
     }
 
     /// The OfflineStrip's "Повторить".
@@ -199,6 +207,7 @@ final class Shell {
         Link.shared.forget()
         today = TodayModel(demo: false)
         food = FoodModel(demo: false)
+        money = MoneyModel(demo: false)
         Task { await LifeOS.shared.logout() }
     }
 

@@ -1,0 +1,287 @@
+import Foundation
+import Observation
+
+/// The Money screen: the month's spending and income per currency, its
+/// categories and budgets, the latest rows, and the balances of the accounts.
+/// Every currency keeps its own total; amounts are never added across them.
+///
+/// Sources (life-os-cpp/docs/openapi.yaml): GET money/reports/period (the
+/// month's blocks per currency with their categories), GET money/categories
+/// (names, kinds, budgets), GET money/accounts (names for the rows), GET
+/// money/reports/balances (accounts grouped by currency) and GET
+/// money/transactions (the latest rows, the month's incomes, today and
+/// yesterday).
+@MainActor
+@Observable
+final class MoneyModel {
+    /// One currency's month.
+    struct Total: Equatable {
+        let currency: String
+        let expense: Double
+        let income: Double
+        /// The sum of the expense categories' budgets in this currency.
+        let budget: Double?
+    }
+
+    /// A category's spending in one currency.
+    struct Category: Identifiable, Equatable {
+        let id: String
+        let title: String
+        let currency: String
+        let spent: Double
+        let budget: Double?
+    }
+
+    /// A row of the ledger, in words.
+    struct Tx: Identifiable, Equatable {
+        let id: String
+        /// "13:20" today, "вчера", else "5 нояб.".
+        let leading: String
+        /// "Кафе · Kaspi Gold".
+        let title: String
+        /// The merchant, else the row's name; may be empty.
+        let subtitle: String
+        /// "2 400 ₸", "+980 000 ₸".
+        let value: String
+        let income: Bool
+    }
+
+    struct Acc: Identifiable, Equatable {
+        let id: String
+        let title: String
+        let bank: String
+        /// "412 300 ₸".
+        let balance: String
+    }
+
+    /// One currency's accounts and their total.
+    struct Balance: Equatable {
+        let currency: String
+        let total: Double
+        let accounts: [Acc]
+    }
+
+    /// Everything the screen draws, for one month.
+    struct Snapshot {
+        /// "ноябрь".
+        var monthName = ""
+        /// Biggest spending first.
+        var totals: [Total] = []
+        /// "Сегодня 8 400 ₸ · вчера 12 900 ₸ и 24 $".
+        var todayLine: String?
+        var categories: [Category] = []
+        /// The latest five expenses.
+        var recent: [Tx] = []
+        /// The month's incomes, newest first.
+        var incomes: [Tx] = []
+        var balances: [Balance] = []
+        var budgets: [Category] = []
+
+        /// No spending in the month yet.
+        var empty: Bool { totals.allSatisfy { $0.expense == 0 } }
+
+        /// "ноябре", for "В ноябре трат пока нет": every month's name ends in
+        /// a consonant, "ь" or "й", and takes "е".
+        var monthIn: String {
+            guard let last = monthName.last else { return monthName }
+            return (last == "ь" || last == "й" ? String(monthName.dropLast()) : monthName) + "е"
+        }
+    }
+
+    private(set) var phase: Phase = .loading
+    private(set) var month = Snapshot()
+
+    private let demo: Bool
+    private let link = Link.shared
+    private var ticket = UUID()
+
+    init(demo: Bool) {
+        self.demo = demo
+        if demo {
+            month = .demo
+            phase = .shown
+        }
+    }
+
+    func reload() async {
+        guard !demo else { return }
+        let ticket = UUID()
+        self.ticket = ticket
+        let today = Day.string(), yesterday = Day.string(-1)
+        let first = String(today.prefix(8)) + "01"
+        // Yesterday may be last month's: the rows reach back to it.
+        let from = min(first, yesterday)
+
+        async let report: MoneyReport? = fetch("money/reports/period",
+                                               ["kind": "month", "date": today, "tz": Day.zone])
+        async let categories: [MoneyCategory]? = fetch("money/categories")
+        async let accounts: [MoneyAccount]? = fetch("money/accounts")
+        async let balances: [MoneyBalances]? = fetch("money/reports/balances")
+        async let rows: [MoneyTransaction]? = fetch("money/transactions",
+                                                    ["from": from, "to": today, "limit": "200"])
+        let (r, c, a, b, t) = await (report, categories, accounts, balances, rows)
+        guard ticket == self.ticket else { return }
+
+        let nothing = r == nil && c == nil && a == nil && b == nil && t == nil
+        if nothing && phase == .loading && link.offline { return }
+
+        let cats = c ?? [], accs = a ?? [], txs = t ?? []
+        var s = Snapshot()
+        s.monthName = Words.monthName(.now)
+        if let r {
+            s.totals = Self.totals(r, cats)
+            s.categories = Self.categories(r, cats)
+            s.budgets = Self.budgets(r, cats)
+        }
+        s.todayLine = Self.todayLine(txs, today: today, yesterday: yesterday)
+        func row(_ tx: MoneyTransaction) -> Tx {
+            Self.row(tx, cats: cats, accounts: accs, today: today, yesterday: yesterday)
+        }
+        s.recent = txs.filter { $0.type == "expense" }.prefix(5).map(row)
+        s.incomes = txs.filter { $0.type == "income" && $0.date >= first }.map(row)
+        s.balances = Self.balances(b ?? [])
+
+        month = s
+        phase = .shown
+    }
+
+    private func fetch<T: Decodable & Sendable>(_ path: String, _ q: [String: String] = [:]) async -> T? {
+        try? await link.get(path, q)
+    }
+
+    // MARK: Building the month
+
+    /// One total per currency, the biggest spending first. A currency's
+    /// budget is the sum of `budget_max` of the expense categories whose
+    /// budget is in it; with none, no budget.
+    nonisolated static func totals(_ r: MoneyReport, _ cats: [MoneyCategory]) -> [Total] {
+        r.blocks.map { b in
+            let budgets = cats.filter { $0.kind == "expense" && $0.budgetCurrency == b.currency }
+                .compactMap(\.budgetMax)
+            return Total(currency: b.currency, expense: b.expense, income: b.income,
+                         budget: budgets.isEmpty ? nil : budgets.reduce(0, +))
+        }
+        .sorted { $0.expense > $1.expense }
+    }
+
+    /// The categories with spending, each currency's biggest first. The
+    /// currencies follow `totals` and are never compared with each other.
+    nonisolated static func categories(_ r: MoneyReport, _ cats: [MoneyCategory]) -> [Category] {
+        lines(r, cats).filter { $0.spent > 0 }
+    }
+
+    /// The categories with a budget in the currency of their line.
+    nonisolated static func budgets(_ r: MoneyReport, _ cats: [MoneyCategory]) -> [Category] {
+        lines(r, cats).filter { $0.budget != nil }
+    }
+
+    nonisolated private static func lines(_ r: MoneyReport, _ cats: [MoneyCategory]) -> [Category] {
+        let names = Dictionary(cats.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
+        return r.blocks.sorted { $0.expense > $1.expense }.flatMap { b in
+            b.categories.sorted { $0.spent > $1.spent }.map { l in
+                Category(id: b.currency + "/" + l.categoryId, title: names[l.categoryId] ?? "Без категории",
+                         currency: b.currency, spent: l.spent, budget: l.budget)
+            }
+        }
+    }
+
+    /// "Сегодня 8 400 ₸ · вчера 12 900 ₸ и 24 $": the expenses of the two
+    /// days, each currency on its own; nil when both are quiet.
+    nonisolated static func todayLine(_ txs: [MoneyTransaction], today: String, yesterday: String) -> String? {
+        let spent = txs.filter { $0.type == "expense" }
+        // The currency used most often comes first.
+        let uses = Dictionary(grouping: spent, by: \.currency).mapValues(\.count)
+        func day(_ date: String) -> String? {
+            var sums: [String: Double] = [:]
+            for tx in spent where tx.date == date { sums[tx.currency, default: 0] += tx.amount }
+            let order = sums.keys.sorted { (uses[$0] ?? 0, $1) > (uses[$1] ?? 0, $0) }
+            let parts = order.map { money(sums[$0]!, $0) }
+            return parts.isEmpty ? nil : parts.joined(separator: " и ")
+        }
+        let t = day(today), y = day(yesterday)
+        if t == nil && y == nil { return nil }
+        let head = "Сегодня " + (t ?? "трат нет")
+        return y.map { head + " · вчера " + $0 } ?? head
+    }
+
+    /// A row in words: when, category and account, the merchant, the amount.
+    nonisolated static func row(_ tx: MoneyTransaction, cats: [MoneyCategory], accounts: [MoneyAccount],
+                                today: String, yesterday: String) -> Tx {
+        let leading: String
+        if tx.date == today { leading = tx.time.map(Day.clock) ?? "сегодня" }
+        else if tx.date == yesterday { leading = "вчера" }
+        else { leading = Words.dayLabel(tx.date) }
+        let category = tx.categoryId.flatMap { id in cats.first { $0.id == id }?.name } ?? "Без категории"
+        let title = accounts.first { $0.id == tx.accountId }.map { category + " · " + $0.name } ?? category
+        let income = tx.type == "income"
+        return Tx(id: tx.id, leading: leading, title: title,
+                  subtitle: tx.merchant.isEmpty ? tx.name : tx.merchant,
+                  value: (income ? "+" : "") + money(tx.amount, tx.currency), income: income)
+    }
+
+    /// The groups as the server gives them, archived accounts left out.
+    nonisolated static func balances(_ groups: [MoneyBalances]) -> [Balance] {
+        groups.map { g in
+            Balance(currency: g.currency, total: g.total,
+                    accounts: g.accounts.filter { !$0.archived }.map {
+                        Acc(id: $0.id, title: $0.name, bank: $0.bank, balance: money($0.balance, $0.currency))
+                    })
+        }
+    }
+
+    /// "2 400 ₸", "3,99 $": an amount and its currency's sign, with plain
+    /// spaces as the design's rows have them.
+    nonisolated static func money(_ amount: Double, _ currency: String) -> String {
+        let n = amount.rounded() == amount ? Num.int(Int(amount)) : Num.dec(amount, 2)
+        return n.replacingOccurrences(of: "\u{202F}", with: " ") + " " + Words.currency(currency)
+    }
+}
+
+extension MoneyModel.Snapshot {
+    /// The month the design was drawn on: November 2026, in Almaty.
+    /// Shown with the -demo launch argument (tools/shots.sh).
+    static let demo: Self = {
+        typealias C = MoneyModel.Category
+        let categories: [C] = [
+            .init(id: "food", title: "Еда", currency: "KZT", spent: 61_200, budget: 90_000),
+            .init(id: "cafe", title: "Кафе", currency: "KZT", spent: 23_800, budget: 20_000),
+            .init(id: "transport", title: "Транспорт", currency: "KZT", spent: 9_600, budget: 15_000),
+            .init(id: "home", title: "Жилье", currency: "KZT", spent: 80_000, budget: 80_000),
+            .init(id: "health", title: "Здоровье", currency: "KZT", spent: 11_800, budget: nil),
+            .init(id: "subs", title: "Подписки", currency: "USD", spent: 24, budget: 40),
+        ]
+        return Self(
+            monthName: "ноябрь",
+            totals: [.init(currency: "KZT", expense: 186_400, income: 984_120, budget: 300_000),
+                     .init(currency: "USD", expense: 240, income: 1200, budget: 600)],
+            todayLine: "Сегодня 8 400 ₸ · вчера 12 900 ₸ и 24 $",
+            categories: categories,
+            recent: [
+                .init(id: "r1", leading: "13:20", title: "Кафе · Kaspi", subtitle: "Капучино, сырник",
+                      value: "2 400 ₸", income: false),
+                .init(id: "r2", leading: "09:05", title: "Транспорт · Kaspi", subtitle: "Яндекс Go",
+                      value: "1 600 ₸", income: false),
+                .init(id: "r3", leading: "вчера", title: "Подписки · Freedom", subtitle: "iCloud+",
+                      value: "3 $", income: false),
+            ],
+            incomes: [
+                .init(id: "i1", leading: "5 нояб.", title: "Зарплата", subtitle: "", value: "+980 000 ₸", income: true),
+                .init(id: "i2", leading: "3 нояб.", title: "Upwork, клиент A", subtitle: "", value: "+1 200 $",
+                      income: true),
+                .init(id: "i3", leading: "1 нояб.", title: "Кэшбэк Kaspi", subtitle: "", value: "+4 120 ₸", income: true),
+            ],
+            balances: [
+                .init(currency: "KZT", total: 440_300, accounts: [
+                    .init(id: "kaspi", title: "Kaspi Gold", bank: "Kaspi", balance: "412 300 ₸"),
+                    .init(id: "cash", title: "Наличные", bank: "", balance: "28 000 ₸"),
+                ]),
+                .init(currency: "USD", total: 1840, accounts: [
+                    .init(id: "freedom", title: "Freedom USD", bank: "Freedom", balance: "1 840 $"),
+                ]),
+                .init(currency: "EUR", total: 620, accounts: [
+                    .init(id: "wise", title: "Wise EUR", bank: "Wise", balance: "620 €"),
+                ]),
+            ],
+            budgets: categories.filter { $0.budget != nil })
+    }()
+}
