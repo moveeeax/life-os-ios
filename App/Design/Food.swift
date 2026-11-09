@@ -208,9 +208,9 @@ struct FoodScreen: View {
         AniLine(text: "Следующий по плану перекус в 16:30. Напомню за 10 минут.", action: nil, mood: .fine)
 
         Card {
-            ForEach(Array(Sample.plan.enumerated()), id: \.offset) { i, p in
-                Row(leading: p.0, title: p.1, subtitle: "\(p.2) ккал", first: i == 0) {
-                    if p.3 {
+            ForEach(Array(FoodModel.demoPlan.enumerated()), id: \.offset) { i, p in
+                Row(leading: p.time, title: p.title, subtitle: "\(p.kcal) ккал", first: i == 0) {
+                    if p.eaten {
                         Image(systemName: "checkmark").font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.food)
                             .frame(width: Radius.tap, height: Radius.tap)
                     } else {

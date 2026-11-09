@@ -109,5 +109,26 @@ until it ends. The reply is spoken with `GET /ani/turns/{id}/speech` (MP3);
 `App/Voice.swift` plays it on AVAudioEngine and reads it for the lips as the
 site's voice.ts does (loudness opens the jaw, the spectral centroid picks the
 vowel A I U E O). A change her agent proposes is made only on a tap (`/confirm`,
-`/cancel`). `App/ChatView.swift` puts her reply in a bubble at the top and the
-field at the bottom.
+`/cancel`). The `Chat` belongs to the shell (`shell.chat`), so her reply and
+what she proposes outlive her screen: `App/Design/AniScreen.swift` draws her
+standing in the middle, her state from last night's sleep on top, the reply in
+a honey card under her with «Да» and «Не надо» beside each proposal, and the
+field with dictation at the bottom. Closing the screen stops her voice; the
+turn goes on.
+
+## Screens
+
+`App/Design` is design v3 in SwiftUI: the tokens and shared parts, the shell
+with the tab capsule and the knob, and the screens (Today, Food, Body and
+Money, the workout, the input sheet, Ani). `App/Data` feeds them from the Life
+OS API. Each screen has a model (`TodayModel`, `FoodModel`, `MoneyModel`,
+`BodyModel`, `WorkoutModel`, `SheetModel` with `Parse`) with a `phase`, a
+`reload()` and a snapshot built by static functions from the API's answers;
+`AniCues` turns the loaded snapshots into what Ani has to say. `Link` reads
+with the last answer kept on disk for when the network is gone, and its
+`Outbox` sends writes in the background, in order, kept across launches;
+each write carries an `Effect` the model lays over the next answer so a
+reload never hides what is still on its way. `-demo 1` shows the example day
+without network; `tools/shots.sh` takes every screen with it into
+`docs/design/shots`, and `docs/design/handoff.md` says what is done and what
+is open.

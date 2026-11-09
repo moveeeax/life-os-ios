@@ -272,3 +272,23 @@ extension FoodModel.Snapshot {
             waterMl: 1250, waterGoalMl: 2000, frequent: frequent, products: frequent, entries: 5)
     }()
 }
+
+extension FoodModel {
+    /// One line of the demo meal plan: when, what, how much, and whether the
+    /// diary already has it.
+    struct PlanMeal {
+        let time: String
+        let title: String
+        let kcal: Int
+        let eaten: Bool
+    }
+
+    /// The "План" pill exists only with -demo 1: the site has no meal plan
+    /// module, so this is the design's example day.
+    static let demoPlan: [PlanMeal] = [
+        .init(time: "8:30", title: "Овсянка, ягоды, яйца", kcal: 540, eaten: true),
+        .init(time: "13:00", title: "Курица, рис, овощи", kcal: 680, eaten: true),
+        .init(time: "16:30", title: "Творог, банан", kcal: 320, eaten: false),
+        .init(time: "19:30", title: "Рыба, картофель, салат", kcal: 560, eaten: false),
+    ]
+}
