@@ -28,6 +28,12 @@ and the dress (`clothes/Ani.pmx`) and converts them through Blender to USDZ.
   app `App/Toon.swift` swaps them for a toon surface shader (`App/Toon.metal`).
 - Lace made for the first model is fitted to the v2 skin at conversion
   (`hug_lace`, the site's hugLace).
+- The dress is bound to the body skeleton by bone index, as the site does
+  (four bones are named differently: tit_L is Breast_L, buttocks_L is Buttock_L).
+- Skin wholly under the bodice, corset or sleeves is cut away
+  (`hide_covered_skin`): the v2 body is fuller than the one the dress was made
+  for and came through it as the arms moved. The first model hid its own skin
+  there the same way (BodySkin-Chest(Hide)).
 
 ## Clips
 

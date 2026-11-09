@@ -111,6 +111,45 @@ def by_index(body_pmx, cloth_pmx):
     return {c['name']: b['name'] for b, c in zip(body_bones, cloth_bones) if b['name'] != c['name']}
 
 
+COVER = ['P1-TopCloth', 'P1-Vest']
+
+
+def hide_covered_skin(body, cloth, out=0.08, back=0.04):
+    """The v2 body is fuller at the chest, shoulders and armpits than the body
+    the dress was made for, so its skin comes through the bodice and the
+    sleeves as the arms move. The first model hid its own skin under the dress
+    (its BodySkin-Chest(Hide) material); this does the same for v2: a skin
+    triangle goes when each of its corners has the bodice, the corset or a
+    sleeve within `out` metres along its normal (or `back` metres under it, for
+    cloth already sunk in). The skirt is left out: skin shows under it."""
+    import bmesh
+    from mathutils.bvhtree import BVHTree
+
+    cw = cloth.matrix_world
+    covered_mats = {i for i, ms in enumerate(cloth.material_slots)
+                    if ms.material and ms.material.name.split('.')[0] in COVER}
+    cverts = [cw @ v.co for v in cloth.data.vertices]
+    ctris = [list(p.vertices) for p in cloth.data.polygons if p.material_index in covered_mats]
+    tree = BVHTree.FromPolygons(cverts, ctris)
+
+    skin = {i for i, ms in enumerate(body.material_slots) if ms.material and ms.material.name == 'Body_Skin'}
+    bw = body.matrix_world
+    n3 = bw.to_3x3()
+    covered = []
+    for v in body.data.vertices:
+        p, n = bw @ v.co, (n3 @ v.normal).normalized()
+        hit = tree.ray_cast(p, n, out)[0] is not None or tree.ray_cast(p, -n, back)[0] is not None
+        covered.append(hit)
+
+    bm = bmesh.new()
+    bm.from_mesh(body.data)
+    gone = [f for f in bm.faces if f.material_index in skin and all(covered[v.index] for v in f.verts)]
+    bmesh.ops.delete(bm, geom=gone, context='FACES_ONLY')
+    bm.to_mesh(body.data)
+    bm.free()
+    print('skin under the dress hidden:', len(gone), 'triangles')
+
+
 if clothes:
     body_arm = arm[0]
     rename = by_index(src, clothes)
@@ -135,6 +174,7 @@ if clothes:
         if o.type != 'MESH': bpy.data.objects.remove(o)
     for m in cloth_meshes:
         hug_lace(m, meshes[0])
+        hide_covered_skin(meshes[0], m)
 
 for mat in bpy.data.materials:
     if not mat.use_nodes: continue
