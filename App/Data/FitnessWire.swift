@@ -103,3 +103,46 @@ struct WorkoutReadiness: Decodable, Sendable {
         case restingBpmAvg30d = "restingBpmAvg30D"
     }
 }
+
+// MARK: POST workout/sessions, GET workout/sessions/{id} and
+// GET workout/sessions/active (schema WorkoutSession)
+
+/// A session with its exercises, their sets and the sets of the latest
+/// earlier session that logged each exercise.
+struct WorkoutSession: Decodable, Sendable, Identifiable, Equatable {
+    struct Exercise: Decodable, Sendable, Identifiable, Equatable {
+        /// The session exercise: the sets are written against it.
+        let id: String
+        let exerciseId: String
+        let exerciseName: String
+        let position: Int
+        let targetSets: Int?
+        let targetRepsMin: Int?
+        let targetRepsMax: Int?
+        let restSeconds: Int?
+        let sets: [Set]
+        let previousSets: [PreviousSet]
+    }
+
+    struct Set: Decodable, Sendable, Identifiable, Equatable {
+        let id: String
+        /// From 1.
+        let position: Int
+        /// work or warmup.
+        let kind: String
+        let weightKg: Double?
+        let reps: Int?
+    }
+
+    struct PreviousSet: Decodable, Sendable, Equatable {
+        let position: Int
+        let weightKg: Double?
+        let reps: Int?
+    }
+
+    let id: String
+    let name: String
+    let startedAt: String
+    let finishedAt: String?
+    let exercises: [Exercise]
+}

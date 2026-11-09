@@ -128,6 +128,9 @@ enum Effect: Codable, Equatable, Sendable {
     case water(date: String, ml: Int)
     /// A diary entry written to a meal (breakfast, lunch, snack, dinner).
     case foodEntry(date: String, meal: String, name: String, kcal: Double, proteinG: Double)
+    /// A workout set written with its client id (PUT workout/sets/{setId});
+    /// `position` counts from 1.
+    case set(sessionExerciseId: String, setId: String, position: Int, weightKg: Double?, reps: Int?)
 }
 
 /// Writes made in the moment: shown at once by the screen that made them,

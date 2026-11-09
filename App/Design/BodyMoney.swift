@@ -69,7 +69,10 @@ struct BodyScreen: View {
 
         BlockTitle(title: "Неделя тренировок", trailing: weekLine)
         week
-        Button { withAnimation(.snappy) { shell.workout = true } } label: {
+        Button {
+            if let id = w.activeSessionId { shell.resumeWorkout(id: id) }
+            else { shell.startWorkout(routineId: w.todayRoutine?.id) }
+        } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(startTitle).font(Typo.bodyStrong)

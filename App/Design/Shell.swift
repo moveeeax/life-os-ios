@@ -101,6 +101,7 @@ final class Shell {
     private(set) var food: FoodModel
     private(set) var body: BodyModel
     private(set) var money: MoneyModel
+    private(set) var training: WorkoutModel
 
     init() {
         let d = UserDefaults.standard
@@ -126,6 +127,7 @@ final class Shell {
         food = FoodModel(demo: demo)
         body = BodyModel(demo: demo)
         money = MoneyModel(demo: demo)
+        training = WorkoutModel(demo: demo)
     }
 
     /// What the screen in front shows besides its data.
@@ -152,9 +154,9 @@ final class Shell {
             if offline { return .offline }
             return money.month.empty ? .empty : .ready
         }
-        // The workout still draws the example data; its model comes in
-        // its own step.
-        return offline ? .offline : .ready
+        if training.phase == .loading { return .loading }
+        if offline { return .offline }
+        return training.exercises.isEmpty ? .empty : .ready
     }
 
     /// The network is down (the last call failed for it).
@@ -195,7 +197,41 @@ final class Shell {
         async let b: Void = self.food.reload()
         async let c: Void = self.body.reload()
         async let d: Void = self.money.reload()
-        _ = await (a, b, c, d)
+        async let e: Void = self.reloadTraining()
+        _ = await (a, b, c, d, e)
+    }
+
+    /// The session on screen again; opened with -workout 1, the one running.
+    private func reloadTraining() async {
+        if training.session != nil {
+            await training.reload()
+        } else if workout && training.phase != .loading {
+            await training.resumeActive()
+        }
+    }
+
+    // MARK: Workout
+
+    /// "Начать": a session from the routine (or empty), or the one already
+    /// running when the server has one.
+    func startWorkout(routineId: String?) {
+        withAnimation(.snappy) { workout = true }
+        Task { try? await training.start(routineId: routineId) }
+    }
+
+    /// "Продолжить": the session that runs.
+    func resumeWorkout(id: String) {
+        withAnimation(.snappy) { workout = true }
+        Task { await training.resume(sessionId: id) }
+    }
+
+    /// "Закончить": the session finished on the server, the workout closed and
+    /// the body's week loaded again. Throws without network; the workout
+    /// stays open then.
+    func finishWorkout() async throws {
+        try await training.finish()
+        withAnimation(.snappy) { workout = false }
+        await body.reload()
     }
 
     /// The OfflineStrip's "Повторить".
@@ -217,6 +253,7 @@ final class Shell {
         food = FoodModel(demo: false)
         body = BodyModel(demo: false)
         money = MoneyModel(demo: false)
+        training = WorkoutModel(demo: false)
         Task { await LifeOS.shared.logout() }
     }
 
@@ -238,7 +275,11 @@ final class Shell {
         case .ani: ani = true
         case .plus: open(.auto)
         case .context:
-            if workout { return } // the set is logged on the workout screen itself
+            if workout {
+                // The next set of the exercise at hand, as offered.
+                if let current = training.current { training.logNext(exercise: current) }
+                return
+            }
             switch tab {
             case .food: open(.food)
             case .money: open(.spend)
