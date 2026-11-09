@@ -5,12 +5,11 @@ import SwiftUI
 /// screen around her (AniScreen), whose `Chat` gives her the voice to move
 /// her mouth to. A horizontal drag turns her round, a tap greets.
 struct AniView: View {
-    /// The talk whose voice she speaks with; her own when none is given.
-    var chat: Chat?
+    /// The talk whose voice she speaks with.
+    let chat: Chat
     @State private var update: EventSubscription?
     @State private var player: Player?
     @State private var spin = Spin()
-    @State private var own = Chat()
     @State private var status = "Loading Ani…"
 
     var body: some View {
@@ -53,7 +52,7 @@ struct AniView: View {
                     return
                 }
                 let springs = Self.physical().flatMap { Springs(rig: rig, physical: $0) }
-                let player = Player(rig: rig, springs: springs, life: life, face: face, voice: (chat ?? own).voice)
+                let player = Player(rig: rig, springs: springs, life: life, face: face, voice: chat.voice)
                 let spin = self.spin
                 self.player = player
                 status = springs == nil ? "No springs: Resources/rig.json missing" : ""

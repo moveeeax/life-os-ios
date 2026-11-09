@@ -27,11 +27,16 @@ final class Chat {
     private(set) var problem: String?
 
     let voice = Voice()
+    /// Her screen is up: a reply that ends while it is down is kept for
+    /// the next opening but not spoken.
+    var inFront = false
     private let api = LifeOS.shared
 
     /// The session is the app's (SignIn): only checked here, never asked
     /// for. A network that is down leaves her idle; sending says why.
     func start() async {
+        // Reopened while a turn runs: it is still being read.
+        guard state != .waiting else { return }
         state = await session()
     }
 
@@ -92,7 +97,8 @@ final class Chat {
     }
 
     private func speak(_ id: String) async {
-        guard let (mp3, _) = try? await api.bytes("GET", "ani/turns/\(id)/speech") else { return }
+        guard inFront, let (mp3, _) = try? await api.bytes("GET", "ani/turns/\(id)/speech"), inFront
+        else { return }
         await voice.say(mp3)
     }
 

@@ -92,6 +92,11 @@ final class Shell {
     var menu: Bool
     /// Ani on the whole screen.
     var ani: Bool
+    /// The talk with her: one for the session, so a turn and its proposals
+    /// outlive her screen being closed.
+    private(set) var chat = Chat()
+    /// What her screen asked to open in the input sheet once it is down.
+    var afterAni: Kind?
     /// The -wants launch argument: the knob is Ani's (1) or not (0)
     /// whatever the cues say.
     let forcedWants: Bool?
@@ -270,6 +275,8 @@ final class Shell {
         training = WorkoutModel(demo: false)
         cues = []
         lastToday = nil
+        chat.voice.stop()
+        chat = Chat()
         Task { await LifeOS.shared.logout() }
     }
 
@@ -429,7 +436,12 @@ struct Root: View {
                 .presentationDragIndicator(.visible)
                 .presentationBackground(Palette.paper)
         }
-        .fullScreenCover(isPresented: $shell.ani) { AniScreen() }
+        .fullScreenCover(isPresented: $shell.ani, onDismiss: {
+            if let kind = shell.afterAni {
+                shell.afterAni = nil
+                shell.open(kind)
+            }
+        }) { AniScreen() }
     }
 }
 

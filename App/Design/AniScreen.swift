@@ -10,14 +10,18 @@ import SwiftUI
 struct AniScreen: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(Shell.self) private var shell
-    @State private var chat = Chat()
     @State private var dictation = Dictation()
     @State private var text = ""
+    /// The field was sent since the microphone last started: the words the
+    /// recognizer still delivers do not refill it.
+    @State private var sentSinceMic = false
     /// The design's proposals confirmed on the example day.
     @State private var confirmed: Set<Int> = []
     /// Why the microphone did not start.
     @State private var micProblem: String?
     private let live = !UserDefaults.standard.bool(forKey: "still")
+
+    private var chat: Chat { shell.chat }
 
     var body: some View {
         ZStack {
@@ -63,9 +67,15 @@ struct AniScreen: View {
         }
         .gesture(DragGesture(minimumDistance: 40).onEnded { if $0.translation.height > 120 { dismiss() } })
         .task { if !shell.demo { await chat.start() } }
-        .onDisappear { dictation.stop() }
+        .onAppear { chat.inFront = true }
+        .onDisappear {
+            dictation.stop()
+            // The turn goes on being read; only her voice stops with her.
+            chat.inFront = false
+            chat.voice.stop()
+        }
         .onChange(of: dictation.text) { _, heard in
-            if !heard.isEmpty { text = heard }
+            if let fill = AniTalk.fill(heard: heard, sent: sentSinceMic) { text = fill }
         }
         .animation(.snappy, value: chat.turn?.status)
         .animation(.snappy, value: chat.state)
@@ -116,7 +126,8 @@ struct AniScreen: View {
                     ForEach(Array(turn.actions.enumerated()), id: \.element.id) { i, action in
                         let pending = action.status == "pending"
                         proposal(i, Palette.ink, action.summary, AniTalk.kindWord(action.kind),
-                                 word: pending ? nil : AniTalk.word(action.status)) {
+                                 word: pending ? nil : AniTalk.word(action.status),
+                                 cancel: { Task { await chat.cancel(action) } }) {
                             Task { await chat.confirm(action) }
                         }
                     }
@@ -139,6 +150,7 @@ struct AniScreen: View {
     /// answered; then a check, or the word of where it stands.
     private func proposal(_ i: Int, _ tint: Color, _ title: String, _ sub: String?,
                           button: String = "Да", word: String? = nil,
+                          cancel: (() -> Void)? = nil,
                           action: @escaping () -> Void) -> some View {
         HStack(spacing: Space.m) {
             Circle().fill(tint).frame(width: 8, height: 8)
@@ -154,13 +166,22 @@ struct AniScreen: View {
                 Image(systemName: "checkmark").font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink)
                     .frame(width: 44, height: 36)
             } else {
+                if let cancel {
+                    Button(action: cancel) {
+                        Text("Не надо").font(Typo.meta.weight(.semibold)).foregroundStyle(Palette.ink)
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: 36)
+                            .background(Palette.fog, in: Capsule())
+                            .hitArea()
+                    }
+                    .buttonStyle(.plain)
+                }
                 Button(action: action) {
                     Text(button).font(Typo.meta.weight(.semibold)).foregroundStyle(Palette.onInk)
                         .padding(.horizontal, 14)
                         .frame(minWidth: 52, minHeight: 36)
                         .background(Palette.ink, in: Capsule())
-                        // 44 pt to the touch, 36 to the eye.
-                        .contentShape(Rectangle().inset(by: -4))
+                        .hitArea()
                 }
                 .buttonStyle(.plain)
             }
@@ -173,14 +194,11 @@ struct AniScreen: View {
         withAnimation(.snappy) { _ = confirmed.insert(i) }
     }
 
-    /// The cue's action is a record in the input sheet: she steps aside first,
-    /// since the sheet opens under her screen.
+    /// The cue's action is a record in the input sheet, which opens under
+    /// her screen: it is left on Shell and opened once she is down.
     private func openSheet(_ kind: Kind) {
+        shell.afterAni = kind
         dismiss()
-        Task {
-            try? await Task.sleep(for: .milliseconds(450))
-            shell.open(kind)
-        }
     }
 
     // MARK: The field
@@ -215,6 +233,7 @@ struct AniScreen: View {
         let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !message.isEmpty, !shell.demo, chat.state == .idle else { return }
         text = ""
+        sentSinceMic = true
         micProblem = nil
         Task { await chat.send(message) }
     }
@@ -228,6 +247,7 @@ struct AniScreen: View {
             return
         }
         micProblem = nil
+        sentSinceMic = false
         hideKeyboard()
         Task {
             do { try await dictation.start() } catch {
@@ -254,6 +274,13 @@ enum AniTalk {
         if let reply, !reply.isEmpty { return reply }
         if let cue, !cue.isEmpty { return cue }
         return "Привет. Что записать?"
+    }
+
+    /// What the recognizer's words put in the field: nothing once the field
+    /// was sent since the microphone started (its last words arrive after
+    /// the stop), nor for an empty hearing.
+    nonisolated static func fill(heard: String, sent: Bool) -> String? {
+        sent || heard.isEmpty ? nil : heard
     }
 
     /// The line under the card: the chat's own, or the session gone.

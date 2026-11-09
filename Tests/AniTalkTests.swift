@@ -25,4 +25,10 @@ struct AniTalkTests {
         #expect(AniTalk.kindWord("tg_send") == "Telegram")
         #expect(AniTalk.kindWord("something_new") == nil)
     }
+
+    @Test func dictationDoesNotRefillAfterSend() {
+        #expect(AniTalk.fill(heard: "запиши кофе", sent: false) == "запиши кофе")
+        #expect(AniTalk.fill(heard: "запиши кофе 300 ккал", sent: true) == nil)
+        #expect(AniTalk.fill(heard: "", sent: false) == nil)
+    }
 }
