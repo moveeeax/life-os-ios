@@ -21,6 +21,8 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: Life OS
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_NSCameraUsageDescription: "Камера читает штрихкод с упаковки"
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "Микрофон слушает фразу для записи"
+        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: "Распознавание речи превращает сказанное в текст записи"
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: AX55K63XL4

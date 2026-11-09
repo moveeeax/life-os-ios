@@ -84,6 +84,8 @@ final class Shell {
     /// The input sheet and what it opened with.
     var sheet: SheetMode?
     var sheetKind: Kind = .auto
+    /// The sheet's phrase, rows and writes while it is open.
+    private(set) var input: SheetModel?
     /// The fan of kinds over the knob (on a long press).
     var fan: Bool
     /// The menu of the other sections (from the avatar).
@@ -128,6 +130,10 @@ final class Shell {
         body = BodyModel(demo: demo)
         money = MoneyModel(demo: demo)
         training = WorkoutModel(demo: demo)
+        if let sheet {
+            input = demo ? SheetModel.demo(sheet, kind: sheetKind, shell: self)
+                         : SheetModel(kind: sheetKind, mode: .empty, shell: self)
+        }
     }
 
     /// What the screen in front shows besides its data.
@@ -292,6 +298,7 @@ final class Shell {
     func open(_ kind: Kind) {
         fan = false
         sheetKind = kind
+        input = SheetModel(kind: kind, mode: .empty, shell: self)
         sheet = .empty
     }
 }
@@ -342,8 +349,8 @@ struct Root: View {
 
             BottomBar()
         }
-        .sheet(item: $shell.sheet) { mode in
-            InputSheet(mode: mode, kind: shell.sheetKind)
+        .sheet(item: $shell.sheet) { _ in
+            Group { if let input = shell.input { InputSheet(model: input) } }
                 .presentationDetents([.medium, .large])
                 .presentationCornerRadius(Radius.sheet)
                 .presentationDragIndicator(.visible)

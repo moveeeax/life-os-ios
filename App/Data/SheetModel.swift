@@ -1,0 +1,356 @@
+import Observation
+import SwiftUI
+
+/// A record the input sheet proposes before writing: one row of "parsed".
+struct Proposal: Identifiable {
+    let id: String
+    let kind: Kind
+    var tint: Color
+    var title: String
+    var sub: String
+    var value: String
+    /// Written on "Записать"; the row's check turns it off.
+    var on = true
+    var accountId: String?
+    var categoryId: String?
+    var grams: Double?
+}
+
+/// The input sheet: the phrase, the kind, what the parse proposes, what was
+/// written and how to take it back.
+///
+/// "Сам пойму" sends the phrase to the three server parses at once (food,
+/// money, tasks); a kind chosen by a chip runs its own parse only; water, a
+/// set and tape measurements are read here (see `Parse`). Writing is in
+/// SheetSave.swift.
+@MainActor
+@Observable
+final class SheetModel {
+    var text = ""
+    var kind: Kind
+    var mode: SheetMode
+    var rows: [Proposal] = []
+    /// What went wrong: the phrase was not understood, or the write failed.
+    var problem: (title: String, hint: String)?
+    /// The kinds offered when the phrase was not understood.
+    var suggest: [Kind] = []
+    var saved: (title: String, sub: String)?
+    var canUndo = false
+    var saving = false
+
+    @ObservationIgnored let shell: Shell
+    @ObservationIgnored let parse: Parse
+    /// The design's rows and words, no network (-demo 1).
+    @ObservationIgnored var demo: Bool
+    /// The screens to load again after a write or its undo.
+    @ObservationIgnored let after: @MainActor (Set<Kind>) -> Void
+
+    // What the rows came from, by row id.
+    @ObservationIgnored var meal = FoodModel.order[2]
+    @ObservationIgnored var foodLines: [String: FoodParseLine] = [:]
+    @ObservationIgnored var moneyJob: String?
+    @ObservationIgnored var moneyLines: [String: MoneyParseLine] = [:]
+    @ObservationIgnored var taskJob: String?
+    @ObservationIgnored var taskLines: [String: TaskParseLine] = [:]
+    @ObservationIgnored var waterMl: Int?
+    @ObservationIgnored var lift: (exercise: String, kg: Double, reps: Int)?
+    @ObservationIgnored var tape: [String: Double]?
+    /// How to take the last write back.
+    @ObservationIgnored var undos: [Undo] = []
+    @ObservationIgnored private var ticket = UUID()
+
+    enum Undo {
+        /// A call that deletes what was written (DELETE food/entries/{id}, ...).
+        case call(method: String, path: String)
+        /// Water taken back with a negative add.
+        case water(ml: Int)
+    }
+
+    init(kind: Kind, mode: SheetMode, shell: Shell, parse: Parse = Parse(),
+         after: (@MainActor (Set<Kind>) -> Void)? = nil) {
+        self.kind = kind
+        self.mode = mode
+        self.shell = shell
+        self.parse = parse
+        demo = shell.demo
+        self.after = after ?? { [weak shell] kinds in
+            guard let shell, !shell.demo, shell.signedIn else { return }
+            Task {
+                if kinds.contains(.food) || kinds.contains(.water) { await shell.food.reload() }
+                if kinds.contains(.spend) { await shell.money.reload() }
+                if kinds.contains(.measure) { await shell.body.reload() }
+                await shell.today.reload()
+            }
+        }
+    }
+
+    /// "Записать", "Записать обе", "Записать все": by the rows turned on.
+    var saveTitle: String {
+        switch rows.filter(\.on).count {
+        case 0, 1: "Записать"
+        case 2: "Записать обе"
+        default: "Записать все"
+        }
+    }
+
+    // MARK: Parsing
+
+    func submit() async {
+        let phrase = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !phrase.isEmpty else { return }
+        if demo {
+            let d = Self.demo(.parsed, kind: kind, shell: shell)
+            rows = d.rows
+            problem = nil
+            mode = .parsed
+            return
+        }
+        clear()
+        let ticket = UUID()
+        self.ticket = ticket
+        mode = .parsing
+        meal = FoodModel.meal(at: shell.hour)
+        let date = Day.string()
+        var why: String?
+
+        switch kind {
+        case .auto:
+            let p = await parse.all(phrase, meal: meal.key, date: shell.food.date)
+            guard ticket == self.ticket else { return }
+            if let m = p.money { addMoney(m) }
+            addFood(p.food)
+            if let t = p.tasks { addTasks(t) }
+            // Nothing came and every parse failed: say why, not "not understood".
+            if rows.isEmpty && p.problems.count == 3 { why = p.problems.first }
+        case .food:
+            do { addFood(try await parse.food(phrase, meal: meal.key, date: shell.food.date)) }
+            catch { why = Parse.words(error) }
+        case .spend:
+            do { addMoney(try await parse.money(phrase, date: date)) } catch { why = Parse.words(error) }
+        case .task:
+            do { addTasks(try await parse.task(phrase, date: date)) } catch { why = Parse.words(error) }
+        case .water:
+            if let ml = Parse.water(phrase) { addWater(ml) }
+        case .set:
+            if let s = Parse.set(phrase) {
+                switch exercise(named: s.name) {
+                case .success(let row): addSet(row, kg: s.kg, reps: s.reps)
+                case .failure(let p): problem = p.words
+                }
+            }
+        case .measure:
+            if let m = Parse.measure(phrase) { addTape(m) }
+        }
+        guard ticket == self.ticket else { return }
+
+        if rows.isEmpty {
+            if problem == nil {
+                if let why {
+                    problem = ("Не получилось разобрать", why)
+                } else {
+                    problem = Words.parseFailure(kind, text: phrase)
+                    suggest = [.set, .task]
+                }
+            }
+            mode = .error
+        } else {
+            mode = .parsed
+        }
+    }
+
+    /// A chip or a suggested kind: the phrase is parsed again as that kind.
+    func choose(_ k: Kind) {
+        kind = k
+        guard !text.trimmingCharacters(in: .whitespaces).isEmpty, mode == .parsed || mode == .error else { return }
+        Task { await submit() }
+    }
+
+    /// The microphone could not start.
+    func micFailed(_ error: Error) {
+        clear()
+        problem = switch error {
+        case Dictation.Failure.denied:
+            ("Нет доступа к микрофону", "Разреши микрофон и распознавание речи в Настройках или напиши текстом.")
+        default:
+            ("Голос сейчас недоступен", "Распознавание речи не запустилось. Напиши текстом.")
+        }
+        mode = .error
+    }
+
+    // MARK: Editing the rows
+
+    func toggle(_ id: Proposal.ID) {
+        guard let i = rows.firstIndex(where: { $0.id == id }) else { return }
+        rows[i].on.toggle()
+    }
+
+    func setAccount(_ account: String, for id: Proposal.ID) {
+        guard let i = rows.firstIndex(where: { $0.id == id }), let line = moneyLines[id] else { return }
+        rows[i].accountId = account
+        rows[i] = moneyRow(id, line, account: account, category: rows[i].categoryId, on: rows[i].on)
+    }
+
+    func setCategory(_ category: String, for id: Proposal.ID) {
+        guard let i = rows.firstIndex(where: { $0.id == id }), let line = moneyLines[id] else { return }
+        rows[i] = moneyRow(id, line, account: rows[i].accountId, category: category, on: rows[i].on)
+    }
+
+    /// The grams of a food row; its numbers follow in proportion.
+    func setGrams(_ grams: Double, for id: Proposal.ID) {
+        guard let i = rows.firstIndex(where: { $0.id == id }), let line = foodLines[id], grams > 0 else { return }
+        rows[i] = foodRow(id, line, grams: grams, on: rows[i].on)
+    }
+
+    /// The categories a money row can take: of its kind (expense or income).
+    func categories(for id: Proposal.ID) -> [MoneyCategory] {
+        shell.money.categories(of: moneyLines[id]?.type ?? "expense")
+    }
+
+    // MARK: Rows
+
+    func clear() {
+        rows = []
+        problem = nil
+        suggest = []
+        saved = nil
+        canUndo = false
+        foodLines = [:]
+        moneyJob = nil
+        moneyLines = [:]
+        taskJob = nil
+        taskLines = [:]
+        waterMl = nil
+        lift = nil
+        tape = nil
+    }
+
+    private func addFood(_ lines: [FoodParseLine]) {
+        for (i, line) in lines.enumerated() {
+            let id = "food-\(i)"
+            foodLines[id] = line
+            rows.append(foodRow(id, line, grams: line.grams, on: true))
+        }
+    }
+
+    private func addMoney(_ job: (id: String, lines: [MoneyParseLine])) {
+        guard !job.lines.isEmpty else { return }
+        moneyJob = job.id
+        for (i, line) in job.lines.enumerated() {
+            let id = "money-\(i)"
+            moneyLines[id] = line
+            rows.append(moneyRow(id, line, account: line.accountId ?? shell.money.defaultAccount?.id,
+                                 category: line.categoryId, on: true))
+        }
+    }
+
+    private func addTasks(_ job: (id: String, lines: [TaskParseLine])) {
+        guard !job.lines.isEmpty else { return }
+        taskJob = job.id
+        for (i, line) in job.lines.enumerated() {
+            let id = "task-\(i)"
+            taskLines[id] = line
+            rows.append(Proposal(id: id, kind: .task, tint: Kind.task.tint, title: "Задача · " + line.title,
+                                 sub: line.due.map(Words.dayLabel) ?? "без срока", value: ""))
+        }
+    }
+
+    private func addWater(_ ml: Int) {
+        waterMl = ml
+        rows = [Proposal(id: "water", kind: .water, tint: Kind.water.tint, title: "Вода", sub: "сегодня",
+                         value: "\(Num.int(ml)) мл")]
+    }
+
+    private func addSet(_ row: WorkoutModel.Row, kg: Double, reps: Int) {
+        lift = (row.id, kg, reps)
+        rows = [Proposal(id: "set", kind: .set, tint: Kind.set.tint, title: "Подход · " + row.title,
+                         sub: "в начатую тренировку", value: "\(Num.trim(kg)) × \(reps)")]
+    }
+
+    private func addTape(_ values: [String: Double]) {
+        tape = values
+        rows = [Proposal(id: "measure", kind: .measure, tint: Kind.measure.tint,
+                         title: "Замер · " + Self.girths(values), sub: "сегодня", value: "")]
+    }
+
+    func foodRow(_ id: String, _ line: FoodParseLine, grams: Double, on: Bool) -> Proposal {
+        let k = line.grams > 0 ? grams / line.grams : 1
+        let approx = line.estimated ? "≈ " : ""
+        return Proposal(id: id, kind: .food, tint: Kind.food.tint, title: meal.title + " · " + line.name,
+                        sub: "\(approx)\(Num.int(Int((line.proteinG * k).rounded()))) г белка · \(Num.trim(grams)) г",
+                        value: "\(approx)\(Num.int(Int((line.kcal * k).rounded()))) ккал",
+                        on: on, grams: grams)
+    }
+
+    func moneyRow(_ id: String, _ line: MoneyParseLine, account: String?, category: String?, on: Bool) -> Proposal {
+        let acc = account.flatMap { a in shell.money.accounts.first { $0.id == a } }
+        let cat = category.flatMap { c in shell.money.categoryList.first { $0.id == c } }
+        let head = line.type == "income" ? "Доход" : "Трата"
+        let title = [head, cat?.name ?? (category == nil ? "Без категории" : nil), acc?.name]
+            .compactMap { $0 }.joined(separator: " · ")
+        let sub = Words.dayLabel(line.date) + (line.time.map { ", " + Day.clock($0) } ?? "")
+        let amount = MoneyModel.money(line.amount, acc?.currency ?? "").trimmingCharacters(in: .whitespaces)
+        return Proposal(id: id, kind: .spend, tint: Kind.spend.tint, title: title, sub: sub,
+                        value: (line.type == "income" ? "+" : "") + amount,
+                        on: on, accountId: account, categoryId: category)
+    }
+
+    /// "талия 84, грудь 102" in the order of the tape form.
+    static func girths(_ values: [String: Double]) -> String {
+        let words = [("waist_cm", "талия"), ("chest_cm", "грудь"), ("hips_cm", "бедра"), ("neck_cm", "шея"),
+                     ("arm_cm", "рука"), ("thigh_cm", "бедро")]
+        return words.compactMap { key, word in values[key].map { "\(word) \(Num.trim($0))" } }
+            .joined(separator: ", ")
+    }
+
+    // MARK: A set
+
+    struct SetProblem: Error {
+        let words: (title: String, hint: String)
+    }
+
+    /// The exercise of the running workout whose name has a word of the
+    /// phrase in it (case aside).
+    func exercise(named name: String) -> Result<WorkoutModel.Row, SetProblem> {
+        guard shell.training.running else {
+            return .failure(SetProblem(words: ("Не получилось записать", "Нет начатой тренировки. Начни ее на вкладке Тело.")))
+        }
+        let words = name.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init).filter { $0.count >= 3 }
+        if let row = shell.training.exercises.first(where: { r in
+            let title = r.title.lowercased()
+            return words.contains { title.contains($0) }
+        }) {
+            return .success(row)
+        }
+        return .failure(SetProblem(words: ("Не получилось записать", "В тренировке нет упражнения «\(name)».")))
+    }
+
+    // MARK: The design
+
+    /// The sheet as the design draws it (-sheet parsed|error|saved with
+    /// -demo 1): a spend of 2 400 ₸ and a snack of ≈ 420 kcal.
+    static func demo(_ mode: SheetMode, kind: Kind, shell: Shell) -> SheetModel {
+        let m = SheetModel(kind: kind, mode: mode, shell: shell)
+        m.demo = true
+        switch mode {
+        case .empty, .parsing:
+            break
+        case .parsed, .saved:
+            m.text = "кофе с сырником 2400"
+            m.rows = [
+                Proposal(id: "money-0", kind: .spend, tint: Palette.money, title: "Трата · Кафе · Kaspi",
+                         sub: "сегодня, 13:20", value: "2 400 ₸", accountId: "kaspi", categoryId: "cafe"),
+                Proposal(id: "food-0", kind: .food, tint: Palette.food, title: "Перекус · капучино, сырник",
+                         sub: "≈ 22 г белка", value: "≈ 420 ккал", grams: 300),
+            ]
+            if mode == .saved {
+                m.saved = ("Записано: 2 записи", "Кафе 2\u{202F}400 ₸ · еда 1\u{202F}660 ккал")
+                m.canUndo = true
+            }
+        case .error:
+            m.text = "вчера 3 подхода по"
+            m.problem = Words.parseFailure(kind == .auto ? .set : kind, text: m.text)
+            m.suggest = [.set, .task]
+        }
+        return m
+    }
+}

@@ -1,0 +1,202 @@
+import Foundation
+
+/// A phrase of the input sheet into records: food, money and tasks by the
+/// server's parse jobs (POST, then GET every `poll` until the job is done or
+/// failed, or `deadline` passes), a set, water and tape measurements here.
+///
+/// `call` is the way to the API, injected so tests never reach the network.
+/// The server keeps at most three open parses per person (429
+/// too_many_parses): `all` sends the three at once, so it is for "Сам пойму"
+/// only; a kind chosen by a chip runs its own parse alone.
+@MainActor
+struct Parse {
+    typealias Call = @MainActor (_ method: String, _ path: String, _ query: [String: String], _ body: Data?)
+        async throws -> Data
+
+    enum Failure: Error, Equatable {
+        /// The job failed; the server's code and message.
+        case failed(String)
+        /// The job was still open at the deadline.
+        case timeout
+        /// Three parses are open already (429 too_many_parses).
+        case busy
+    }
+
+    /// What the three parses gave; a parse that failed leaves its part empty
+    /// and says why in `problems`.
+    struct Parsed {
+        var food: [FoodParseLine] = []
+        var money: (id: String, lines: [MoneyParseLine])?
+        var tasks: (id: String, lines: [TaskParseLine])?
+        var problems: [String] = []
+    }
+
+    var call: Call = { try await LifeOS.shared.call($0, $1, query: $2, body: $3) }
+    var poll: Duration = .seconds(1)
+    var deadline: Duration = .seconds(45)
+
+    // MARK: On the server
+
+    /// POST food/parse {text, meal, date}: the lines to confirm with POST
+    /// food/entries/batch.
+    func food(_ text: String, meal: String, date: String) async throws -> [FoodParseLine] {
+        let job = try await run("food/parse", query: [:], json: ["text": text, "meal": meal, "date": date],
+                                as: FoodParseJob.self)
+        return job.result ?? []
+    }
+
+    /// POST money/parse?tz {text, hint_date}: the job (for its accept) and
+    /// its lines.
+    func money(_ text: String, date: String) async throws -> (id: String, lines: [MoneyParseLine]) {
+        let job = try await run("money/parse", query: ["tz": Day.zone], json: ["text": text, "hint_date": date],
+                                as: MoneyParseJob.self)
+        return (job.id, job.result ?? [])
+    }
+
+    /// POST tasks/parse?tz {text, hint_date}: the job (for its accept) and
+    /// its draft lines.
+    func task(_ text: String, date: String) async throws -> (id: String, lines: [TaskParseLine]) {
+        let job = try await run("tasks/parse", query: ["tz": Day.zone], json: ["text": text, "hint_date": date],
+                                as: TaskParseJob.self)
+        return (job.id, job.result ?? [])
+    }
+
+    /// The three at once; one failing does not drop the others.
+    func all(_ text: String, meal: String, date: String) async -> Parsed {
+        let f = Task { try await self.food(text, meal: meal, date: date) }
+        let m = Task { try await self.money(text, date: date) }
+        let t = Task { try await self.task(text, date: date) }
+        var out = Parsed()
+        do { out.food = try await f.value } catch { out.problems.append(Self.words(error)) }
+        do { out.money = try await m.value } catch { out.problems.append(Self.words(error)) }
+        do { out.tasks = try await t.value } catch { out.problems.append(Self.words(error)) }
+        return out
+    }
+
+    private func run<J: ParseJob>(_ path: String, query: [String: String], json: [String: Any],
+                                  as: J.Type) async throws -> J {
+        let start = ContinuousClock.now
+        do {
+            let body = try JSONSerialization.data(withJSONObject: json)
+            let queued = try Wire.decode(Queued.self, from: try await call("POST", path, query, body))
+            while true {
+                let job = try Wire.decode(J.self, from: try await call("GET", "\(path)/\(queued.id)", [:], nil))
+                switch job.status {
+                case "done": return job
+                case "failed": throw Failure.failed(job.error ?? "failed")
+                default: break
+                }
+                if ContinuousClock.now - start >= deadline { throw Failure.timeout }
+                try await Task.sleep(for: poll)
+            }
+        } catch let LifeOS.Failure.api(status, code, _) where status == 429 && code == "too_many_parses" {
+            throw Failure.busy
+        }
+    }
+
+    /// Why a parse gave nothing, in a line for the sheet.
+    nonisolated static func words(_ error: Error) -> String {
+        switch error {
+        case Failure.busy: return "Уже идут три разбора. Подожди несколько секунд и попробуй снова."
+        case Failure.timeout: return "Разбор думает слишком долго. Попробуй еще раз."
+        case Failure.failed(let why) where why.hasPrefix("not_configured"):
+            return "Разбор текста на сервере не настроен."
+        case Failure.failed: return "Сервер не смог разобрать фразу."
+        case LifeOS.Failure.transport: return "Нет сети. Попробуй, когда появится."
+        case LifeOS.Failure.signedOut: return "Нужно войти заново."
+        case let LifeOS.Failure.api(status, _, message) where status == 404:
+            return message.isEmpty ? "Раздел выключен на сайте." : message
+        case let LifeOS.Failure.api(_, code, message): return message.isEmpty ? code : message
+        default: return "Не получилось разобрать фразу."
+        }
+    }
+
+    // MARK: Here
+
+    /// "присед 80 на 8", "присед 80 x 8", "присед 82,5×8": the exercise as
+    /// written, the weight and the reps.
+    nonisolated static func set(_ text: String) -> (name: String, kg: Double, reps: Int)? {
+        let pattern = #"^\s*(\D+?)\s+(\d+(?:[.,]\d+)?)\s*(?:на|x|х|×|\*)\s*(\d+)\s*$"#
+        guard let g = groups(pattern, in: text), g.count == 3,
+              let kg = number(g[1]), let reps = Int(g[2]), reps > 0 else { return nil }
+        let name = g[0].trimmingCharacters(in: .whitespaces).lowercased()
+        return name.isEmpty ? nil : (name, kg, reps)
+    }
+
+    /// Millilitres: "стакан" 250, "2 стакана" 500, "литр" 1000, "пол-литра"
+    /// 500, "300" or "300 мл" 300; a bare number under 50 counts glasses.
+    nonisolated static func water(_ text: String) -> Int? {
+        let t = text.lowercased().replacingOccurrences(of: "ё", with: "е").trimmingCharacters(in: .whitespaces)
+        let n = groups(#"(\d+(?:[.,]\d+)?)"#, in: t).flatMap { number($0[0]) }
+        let ml: Double?
+        if t.contains("пол-литр") || t.contains("пол литр") || t.contains("поллитр") {
+            ml = 500
+        } else if t.contains("литр") || t.hasSuffix(" л") {
+            ml = (n ?? 1) * 1000
+        } else if t.contains("стакан") {
+            ml = (n ?? 1).rounded() * 250
+        } else if t.contains("мл"), let n {
+            ml = n
+        } else if groups(#"^(\d+(?:[.,]\d+)?)$"#, in: t) != nil, let n {
+            ml = n >= 50 ? n : n.rounded() * 250
+        } else {
+            ml = nil
+        }
+        guard let ml, ml > 0, ml <= 5000 else { return nil }
+        return Int(ml.rounded())
+    }
+
+    /// "талия 84 грудь 102" into the girths of POST fitness/measurements:
+    /// талия waist, грудь chest, бедра hips, шея neck, рука arm, бедро thigh.
+    nonisolated static func measure(_ text: String) -> [String: Double]? {
+        let t = text.lowercased().replacingOccurrences(of: "ё", with: "е")
+        guard let re = try? NSRegularExpression(pattern: #"([а-я]+)\s*[:=]?\s*(\d+(?:[.,]\d+)?)"#) else { return nil }
+        var out: [String: Double] = [:]
+        for m in re.matches(in: t, range: NSRange(t.startIndex..., in: t)) {
+            guard let w = Range(m.range(at: 1), in: t), let v = Range(m.range(at: 2), in: t),
+                  let key = girth(String(t[w])), let cm = number(String(t[v])), cm > 0, cm < 400 else { continue }
+            out[key] = cm
+        }
+        return out.isEmpty ? nil : out
+    }
+
+    nonisolated private static func girth(_ word: String) -> String? {
+        if word.hasPrefix("тали") { return "waist_cm" }
+        if word.hasPrefix("груд") { return "chest_cm" }
+        if word == "бедро" { return "thigh_cm" }
+        if word.hasPrefix("бедр") { return "hips_cm" }
+        if word == "шея" || word == "шеи" { return "neck_cm" }
+        if word.hasPrefix("рук") || word.hasPrefix("бицепс") { return "arm_cm" }
+        return nil
+    }
+
+    /// The groups of the first match, or nil.
+    nonisolated private static func groups(_ pattern: String, in text: String) -> [String]? {
+        guard let re = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive),
+              let m = re.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) else { return nil }
+        return (1..<m.numberOfRanges).map { i in
+            Range(m.range(at: i), in: text).map { String(text[$0]) } ?? ""
+        }
+    }
+
+    nonisolated private static func number(_ s: String) -> Double? {
+        Double(s.replacingOccurrences(of: ",", with: "."))
+    }
+}
+
+extension Words {
+    /// What the sheet says when the phrase gave nothing for the kind.
+    static func parseFailure(_ kind: Kind, text: String) -> (title: String, hint: String) {
+        let title = "Не понял, что записать"
+        let hint: String = switch kind {
+        case .set: "Похоже на подходы, но нет упражнения и веса. Допиши «присед 80 на 8» или выбери тип выше."
+        case .water: "Похоже на воду, но нет количества. Допиши «стакан» или «300 мл» или выбери тип выше."
+        case .measure: "Похоже на замер, но нет обхвата и числа. Допиши «талия 84» или выбери тип выше."
+        case .food: "Не нашел еды. Допиши «творог 200 г» или выбери тип выше."
+        case .spend: "Не нашел суммы. Допиши «такси 1600» или выбери тип выше."
+        case .task: "Не нашел задачи. Допиши «позвонить в банк завтра в 10» или выбери тип выше."
+        case .auto: "Не нашел ни еды, ни траты, ни задачи. Допиши подробнее или выбери тип выше."
+        }
+        return (title, hint)
+    }
+}

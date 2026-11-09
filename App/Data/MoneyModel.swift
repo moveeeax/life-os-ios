@@ -90,6 +90,10 @@ final class MoneyModel {
 
     private(set) var phase: Phase = .loading
     private(set) var month = Snapshot()
+    /// The accounts and categories as the server gave them, for the input
+    /// sheet's menus and the account of a parsed line.
+    private(set) var accounts: [MoneyAccount] = []
+    private(set) var categoryList: [MoneyCategory] = []
 
     private let demo: Bool
     private let link = Link.shared
@@ -99,8 +103,24 @@ final class MoneyModel {
         self.demo = demo
         if demo {
             month = .demo
+            accounts = Self.demoAccounts
+            categoryList = Self.demoCategories
             phase = .shown
         }
+    }
+
+    /// The accounts a line can go to: not archived.
+    var openAccounts: [MoneyAccount] { accounts.filter { !$0.archived } }
+
+    /// Where a line without an account goes: the first open card account,
+    /// else the first open one.
+    var defaultAccount: MoneyAccount? {
+        openAccounts.first { $0.kind == "card" } ?? openAccounts.first
+    }
+
+    /// The open categories of a kind (expense or income).
+    func categories(of kind: String) -> [MoneyCategory] {
+        categoryList.filter { $0.kind == kind && !$0.archived }
     }
 
     func reload() async {
@@ -142,6 +162,8 @@ final class MoneyModel {
         s.balances = Self.balances(b ?? [])
 
         month = s
+        if a != nil { self.accounts = accs }
+        if c != nil { categoryList = cats }
         phase = .shown
     }
 
@@ -235,6 +257,21 @@ final class MoneyModel {
         let n = amount.rounded() == amount ? Num.int(Int(amount)) : Num.dec(amount, 2)
         return n.replacingOccurrences(of: "\u{202F}", with: " ") + " " + Words.currency(currency)
     }
+}
+
+extension MoneyModel {
+    /// The design's accounts and categories (-demo 1).
+    static let demoAccounts: [MoneyAccount] = [
+        .init(id: "kaspi", name: "Kaspi", bank: "Kaspi", kind: "card", currency: "KZT", balance: 412_300, archived: false),
+        .init(id: "cash", name: "Наличные", bank: "", kind: "cash", currency: "KZT", balance: 28_000, archived: false),
+        .init(id: "freedom", name: "Freedom USD", bank: "Freedom", kind: "card", currency: "USD", balance: 1840,
+              archived: false),
+    ]
+
+    static let demoCategories: [MoneyCategory] = [
+        ("food", "Еда"), ("cafe", "Кафе"), ("transport", "Транспорт"), ("home", "Жилье"), ("health", "Здоровье"),
+        ("subs", "Подписки"),
+    ].map { MoneyCategory(id: $0.0, name: $0.1, kind: "expense", budgetMax: nil, budgetCurrency: nil, archived: false) }
 }
 
 extension MoneyModel.Snapshot {

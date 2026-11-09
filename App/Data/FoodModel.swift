@@ -119,10 +119,12 @@ final class FoodModel {
         phase = .shown
     }
 
-    /// A glass of water, 250 ml, on the day shown.
-    func addWater() {
-        let effect = Effect.water(date: servedDate, ml: 250)
-        write(Write("POST", "food/water", json: ["date": servedDate, "add_ml": 250], effect: effect), effect)
+    /// Water on the day shown: a glass, 250 ml, by default; a negative
+    /// amount takes some back (the input sheet's "Отменить").
+    func addWater(ml: Int = 250) {
+        guard ml != 0 else { return }
+        let effect = Effect.water(date: servedDate, ml: ml)
+        write(Write("POST", "food/water", json: ["date": servedDate, "add_ml": ml], effect: effect), effect)
     }
 
     /// One serving of a product (its first serving, else 100 g) to the meal

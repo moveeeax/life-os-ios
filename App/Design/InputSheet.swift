@@ -1,40 +1,32 @@
 import SwiftUI
 
-/// How the input sheet opens (for the design: each of its states).
+/// How the input sheet stands: empty, parsing, what will be written, not
+/// understood, written. -sheet opens it in one of them (with -demo 1, as the
+/// design draws it).
 enum SheetMode: String, Identifiable {
-    case empty, parsed, error, saved
+    case empty, parsing, parsed, error, saved
     var id: String { rawValue }
 }
 
 /// One line and a microphone for everything. "Сам пойму" by default: the
 /// phrase is parsed and what will be written is shown before saving; one
-/// phrase can give two records, confirmed by one button.
+/// phrase can give two records, confirmed by one button. The phrase, the
+/// rows and the writes are the model's (`SheetModel`).
 struct InputSheet: View {
     @Environment(Shell.self) private var shell
-    @Environment(\.dismiss) private var dismiss
-    @State var mode: SheetMode
-    @State var kind: Kind
-    @State private var text = ""
-    @State private var listening = false
+    @Bindable var model: SheetModel
+    @State private var dictation = Dictation()
+    /// The food row whose grams are being changed.
+    @State private var editing: Proposal.ID?
     @FocusState private var focus: Bool
-
-    init(mode: SheetMode, kind: Kind) {
-        _mode = State(initialValue: mode)
-        _kind = State(initialValue: kind)
-        let start: String = switch mode {
-        case .empty: ""
-        case .parsed, .saved: "кофе с сырником 2400"
-        case .error: "вчера 3 подхода по"
-        }
-        _text = State(initialValue: start)
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
             field
             chips
-            switch mode {
+            switch model.mode {
             case .empty: hints
+            case .parsing: parsing
             case .parsed: parsed
             case .error: failure
             case .saved: saved
@@ -43,35 +35,58 @@ struct InputSheet: View {
         }
         .padding(.horizontal, Space.edge)
         .padding(.top, Space.block)
-        .onAppear { if mode == .empty { focus = true } }
+        .onAppear { if model.mode == .empty { focus = true } }
+        .onDisappear { dictation.stop() }
+        .onChange(of: dictation.text) { _, heard in
+            if !heard.isEmpty { model.text = heard }
+        }
+    }
+
+    private func submit() {
+        focus = false
+        Task { await model.submit() }
     }
 
     private var field: some View {
         HStack(spacing: Space.s) {
-            TextField(placeholder, text: $text, axis: .vertical)
+            TextField(placeholder, text: $model.text, axis: .vertical)
                 .font(.system(size: 18))
                 .foregroundStyle(Palette.ink)
                 .lineLimit(1...3)
                 .focused($focus)
                 .submitLabel(.done)
-                .onSubmit { if !text.isEmpty { withAnimation(.snappy) { mode = .parsed } } }
-            Button { withAnimation { listening.toggle() } } label: {
-                Image(systemName: listening ? "waveform" : "mic.fill")
+                .onSubmit { if !model.text.isEmpty { submit() } }
+            Button { mic() } label: {
+                Image(systemName: dictation.listening ? "waveform" : "mic.fill")
                     .font(.system(size: 17, weight: .semibold))
-                    .symbolEffect(.variableColor.iterative, isActive: listening)
+                    .symbolEffect(.variableColor.iterative, isActive: dictation.listening)
                     .foregroundStyle(Palette.onInk)
                     .frame(width: 44, height: 44)
                     .background(Palette.ink, in: Circle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Сказать голосом")
+            .accessibilityLabel(dictation.listening ? "Хватит слушать" : "Сказать голосом")
         }
         .padding(.leading, Space.l).padding(.trailing, 6).padding(.vertical, 6)
         .background(Palette.fog, in: RoundedRectangle(cornerRadius: Radius.field, style: .continuous))
     }
 
+    /// The microphone: listens until tapped again; what it hears goes into
+    /// the field, and the phrase is parsed when it stops.
+    private func mic() {
+        if dictation.listening {
+            withAnimation { dictation.stop() }
+            if !model.text.isEmpty { submit() }
+            return
+        }
+        focus = false
+        Task {
+            do { try await dictation.start() } catch { withAnimation(.snappy) { model.micFailed(error) } }
+        }
+    }
+
     private var placeholder: String {
-        switch kind {
+        switch model.kind {
         case .auto: "Что записать?"
         case .food: "Что съел? «творог 200 г»"
         case .spend: "Сколько и на что? «такси 1600»"
@@ -85,8 +100,8 @@ struct InputSheet: View {
     private var chips: some View {
         FlowRow(spacing: Space.s) {
             ForEach(Kind.allCases) { k in
-                Button { withAnimation(.snappy) { kind = k } } label: {
-                    Chip(title: k.title, icon: k == .auto ? "sparkles" : nil, on: k == kind)
+                Button { withAnimation(.snappy) { model.choose(k) } } label: {
+                    Chip(title: k.title, icon: k == .auto ? "sparkles" : nil, on: k == model.kind)
                 }
                 .buttonStyle(.plain)
             }
@@ -97,7 +112,7 @@ struct InputSheet: View {
         VStack(alignment: .leading, spacing: Space.s) {
             Text("Например").font(Typo.meta).foregroundStyle(Palette.ink2)
             ForEach(["кофе с сырником 2400", "присед 80 на 8", "талия 84", "позвонить в банк завтра в 10"], id: \.self) { h in
-                Button { text = h; withAnimation(.snappy) { mode = .parsed } } label: {
+                Button { model.text = h; submit() } label: {
                     Text(h).font(Typo.callout).foregroundStyle(Palette.ink)
                         .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
                 }
@@ -106,29 +121,116 @@ struct InputSheet: View {
         }
     }
 
+    /// The parse is running: three rows to come.
+    private var parsing: some View {
+        VStack(spacing: 0) {
+            ForEach(0..<3, id: \.self) { i in
+                HStack(spacing: Space.m) {
+                    Circle().fill(Palette.line).frame(width: 10, height: 10)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Placeholder(width: [190, 150, 170][i], height: 14)
+                        Placeholder(width: [110, 90, 120][i], height: 10)
+                    }
+                    Spacer()
+                    Placeholder(width: 64, height: 14)
+                }
+                .padding(.vertical, Space.m)
+            }
+        }
+        .accessibilityLabel("Разбираю фразу")
+    }
+
     /// What will be written, before writing.
     @ViewBuilder private var parsed: some View {
         VStack(spacing: 0) {
-            parsedRow(Palette.money, "Трата · Кафе · Kaspi", "сегодня, 13:20", "2 400 ₸", first: true)
-            parsedRow(Palette.food, "Перекус · капучино, сырник", "≈ 22 г белка", "≈ 420 ккал")
+            ForEach(Array(model.rows.enumerated()), id: \.element.id) { i, row in
+                parsedRow(row, first: i == 0)
+            }
         }
-        Text("Коснись строки, чтобы поправить счет, категорию или граммы.").font(Typo.meta).foregroundStyle(Palette.ink2)
-        InkButton(title: "Записать обе") { withAnimation(.snappy) { mode = .saved } }
+        Text(model.problem?.hint ?? "Коснись строки, чтобы поправить счет, категорию или граммы.")
+            .font(Typo.meta).foregroundStyle(model.problem == nil ? Palette.ink2 : Palette.alert)
+        InkButton(title: model.saveTitle, busy: model.saving) {
+            Task { await model.save() }
+        }
     }
 
-    private func parsedRow(_ tint: Color, _ title: String, _ sub: String, _ value: String, first: Bool = false) -> some View {
+    private func parsedRow(_ row: Proposal, first: Bool) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: Space.m) {
+                switch row.kind {
+                case .spend:
+                    Menu { moneyMenu(row) } label: { rowFace(row) }
+                        .buttonStyle(.plain)
+                case .food:
+                    Button { withAnimation(.snappy) { editing = editing == row.id ? nil : row.id } } label: { rowFace(row) }
+                        .buttonStyle(.plain)
+                default:
+                    rowFace(row)
+                }
+                Button { withAnimation(.snappy) { model.toggle(row.id) } } label: {
+                    Image(systemName: row.on ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 22)).foregroundStyle(row.on ? row.tint : Palette.ink3)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(row.on ? "Не записывать" : "Записать")
+            }
+            .padding(.vertical, Space.m)
+            if editing == row.id, let grams = row.grams { gramsStepper(row, grams) }
+        }
+        .overlay(alignment: .top) { if !first { Rectangle().fill(Palette.hairline).frame(height: 1) } }
+    }
+
+    private func rowFace(_ row: Proposal) -> some View {
         HStack(spacing: Space.m) {
-            Circle().fill(tint).frame(width: 10, height: 10)
+            Circle().fill(row.tint).frame(width: 10, height: 10)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(Typo.body).foregroundStyle(Palette.ink)
-                Text(sub).font(Typo.meta).foregroundStyle(Palette.ink2)
+                Text(row.title).font(Typo.body).foregroundStyle(Palette.ink)
+                Text(row.sub).font(Typo.meta).foregroundStyle(Palette.ink2)
             }
             Spacer()
-            Text(value).font(Typo.row).foregroundStyle(Palette.ink)
-            Image(systemName: "checkmark.circle.fill").font(.system(size: 22)).foregroundStyle(tint)
+            Text(row.value).font(Typo.row).foregroundStyle(Palette.ink)
         }
-        .padding(.vertical, Space.m)
-        .overlay(alignment: .top) { if !first { Rectangle().fill(Palette.hairline).frame(height: 1) } }
+        .contentShape(Rectangle())
+    }
+
+    /// The account and the category of a money row.
+    @ViewBuilder private func moneyMenu(_ row: Proposal) -> some View {
+        Section("Счет") {
+            ForEach(shell.money.openAccounts) { a in
+                Button { model.setAccount(a.id, for: row.id) } label: {
+                    if a.id == row.accountId { Label(a.name, systemImage: "checkmark") } else { Text(a.name) }
+                }
+            }
+        }
+        Section("Категория") {
+            ForEach(model.categories(for: row.id)) { c in
+                Button { model.setCategory(c.id, for: row.id) } label: {
+                    if c.id == row.categoryId { Label(c.name, systemImage: "checkmark") } else { Text(c.name) }
+                }
+            }
+        }
+    }
+
+    /// The grams of a food row, by 10.
+    private func gramsStepper(_ row: Proposal, _ grams: Double) -> some View {
+        HStack(spacing: Space.m) {
+            Text("Граммы").font(Typo.meta).foregroundStyle(Palette.ink2)
+            Spacer()
+            stepButton("minus", "Меньше на 10 г") { model.setGrams(max(10, grams - 10), for: row.id) }
+            Text("\(Num.trim(grams)) г").font(Typo.row).foregroundStyle(Palette.ink).frame(minWidth: 64)
+            stepButton("plus", "Больше на 10 г") { model.setGrams(grams + 10, for: row.id) }
+        }
+        .padding(.bottom, Space.m)
+    }
+
+    private func stepButton(_ icon: String, _ label: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.ink)
+                .frame(width: 44, height: 44)
+                .background(Palette.fog, in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
     }
 
     /// The phrase was not understood: say what is missing and offer the kind.
@@ -136,30 +238,42 @@ struct InputSheet: View {
         HStack(alignment: .top, spacing: Space.m) {
             Image(systemName: "questionmark.circle.fill").font(.system(size: 22)).foregroundStyle(Palette.alert)
             VStack(alignment: .leading, spacing: 4) {
-                Text("Не понял, что записать").font(Typo.bodyStrong).foregroundStyle(Palette.ink)
-                Text("Похоже на подходы, но нет упражнения и веса. Допиши «присед 80 на 8» или выбери тип выше.")
+                Text(model.problem?.title ?? "").font(Typo.bodyStrong).foregroundStyle(Palette.ink)
+                Text(model.problem?.hint ?? "")
                     .font(Typo.callout).foregroundStyle(Palette.ink2)
             }
         }
-        HStack(spacing: Space.s) {
-            ForEach(["Подход", "Задача", "Заметка"], id: \.self) { s in
-                Text(s).font(Typo.callout.weight(.semibold)).foregroundStyle(Palette.ink)
-                    .padding(.horizontal, 16).frame(height: 44)
-                    .overlay(Capsule().strokeBorder(Palette.ink, lineWidth: 1.5))
+        if !model.suggest.isEmpty {
+            HStack(spacing: Space.s) {
+                ForEach(model.suggest) { k in
+                    Button { withAnimation(.snappy) { model.choose(k) } } label: { pill(k.title) }
+                        .buttonStyle(.plain)
+                }
+                // Notes are written on the site for now: the pill only says so.
+                pill("Заметка")
             }
         }
         Text("Сохранить как заметку можно всегда: разберешь потом на сайте.").font(Typo.meta).foregroundStyle(Palette.ink2)
+    }
+
+    private func pill(_ title: String) -> some View {
+        Text(title).font(Typo.callout.weight(.semibold)).foregroundStyle(Palette.ink)
+            .padding(.horizontal, 16).frame(height: 44)
+            .overlay(Capsule().strokeBorder(Palette.ink, lineWidth: 1.5))
     }
 
     @ViewBuilder private var saved: some View {
         HStack(spacing: Space.m) {
             Image(systemName: "checkmark.circle.fill").font(.system(size: 28)).foregroundStyle(Palette.ink)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Записано: 2 записи").font(Typo.bodyStrong).foregroundStyle(Palette.ink)
-                Text("Кафе 2\u{202F}400 ₸ · еда 1\u{202F}660 ккал").font(Typo.meta).foregroundStyle(Palette.ink2)
+                Text(model.saved?.title ?? "").font(Typo.bodyStrong).foregroundStyle(Palette.ink)
+                Text(model.saved?.sub ?? "").font(Typo.meta).foregroundStyle(Palette.ink2)
             }
             Spacer()
-            Button("Отменить") {}.font(Typo.meta.weight(.semibold)).foregroundStyle(Palette.ink)
+            if model.canUndo {
+                Button("Отменить") { Task { await model.undo() } }
+                    .font(Typo.meta.weight(.semibold)).foregroundStyle(Palette.ink)
+            }
         }
         .padding(Space.l)
         .background(Palette.fog, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))

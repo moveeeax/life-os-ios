@@ -131,6 +131,9 @@ enum Effect: Codable, Equatable, Sendable {
     /// A workout set written with its client id (PUT workout/sets/{setId});
     /// `position` counts from 1.
     case set(sessionExerciseId: String, setId: String, position: Int, weightKg: Double?, reps: Int?)
+    /// Girths measured by hand on a day (POST fitness/measurements), by
+    /// their API keys: waist_cm, chest_cm, hips_cm, neck_cm, arm_cm, thigh_cm.
+    case measurement(date: String, values: [String: Double])
 }
 
 /// Writes made in the moment: shown at once by the screen that made them,
