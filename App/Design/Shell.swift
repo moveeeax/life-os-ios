@@ -532,6 +532,7 @@ struct Fan: View {
 /// From the avatar: Ani first, then the sections without a tab.
 struct SectionsMenu: View {
     @Environment(Shell.self) private var shell
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
@@ -540,7 +541,9 @@ struct SectionsMenu: View {
                     AniAvatar(size: 48, mood: .bright, ring: true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Ани").font(Typo.bodyStrong).foregroundStyle(Palette.ink)
-                        Text("Бодрая: спал 7 ч 12. Поговорить").font(Typo.meta).foregroundStyle(Palette.ink2)
+                        // Her state from the night (Words.aniState) comes with her own screen.
+                        Text(shell.demo ? "Бодрая: спал 7 ч 12. Поговорить" : "Поговорить")
+                            .font(Typo.meta).foregroundStyle(Palette.ink2)
                     }
                     Spacer()
                     Image(systemName: "chevron.right").foregroundStyle(Palette.ink3)
@@ -549,17 +552,20 @@ struct SectionsMenu: View {
             .buttonStyle(.plain)
 
             Card {
-                ForEach(Array(Sample.sections.enumerated()), id: \.offset) { i, s in
-                    Row(title: s.title, subtitle: s.note, first: i == 0) {
-                        Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Palette.ink3)
+                ForEach(Array(shell.today.day.sections.enumerated()), id: \.element.id) { i, s in
+                    Button { openURL(s.url) } label: {
+                        Row(title: s.title, subtitle: s.note.isEmpty ? nil : s.note, first: i == 0) {
+                            Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Palette.ink3)
+                        }
                     }
+                    .buttonStyle(.plain)
                 }
             }
             .background(Palette.fog, in: RoundedRectangle(cornerRadius: Radius.card))
 
             HStack {
-                Text(verbatim: "michael@tarassov.me").font(Typo.meta).foregroundStyle(Palette.ink2)
+                Text(verbatim: shell.today.email ?? "").font(Typo.meta).foregroundStyle(Palette.ink2)
                 Spacer()
                 Button("Выйти") { shell.menu = false; shell.signOut() }
                     .font(Typo.meta.weight(.semibold)).foregroundStyle(Palette.ink)

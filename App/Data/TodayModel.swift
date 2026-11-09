@@ -69,6 +69,29 @@ final class TodayModel {
         }
     }
 
+    /// A row of the sections menu: a section without a tab, opened on the site.
+    struct Section: Identifiable, Equatable {
+        let id: String
+        let title: String
+        let note: String
+        let url: URL
+    }
+
+    /// The week pill: Monday to Sunday of this week.
+    struct Week {
+        /// Averages over the days with entries.
+        var kcalPerDay: Double?
+        var kcalTarget: Int?
+        var proteinPerDay: Double?
+        var proteinTarget: Int?
+        /// The week per currency, against the median of the three weeks before.
+        var spent: [Spend] = []
+        /// Over the nights the band saw.
+        var sleepAvgMinutes: Int?
+        /// "3/7" for a daily habit, "2/3" for a weekly one.
+        var habits: [Habit] = []
+    }
+
     /// Everything the screen draws, for one day.
     struct Snapshot {
         var kcal: Double?
@@ -86,6 +109,8 @@ final class TodayModel {
         var habitsDone: Int?
         var habitsTotal: Int?
         var weather: String?
+        /// The sections menu, from GET today; the rows without notes until it comes.
+        var sections: [Section] = TodayModel.sections(nil)
 
         /// Nothing written yet and nothing ahead: the "Утро чистое" block.
         var empty: Bool { foodEntries == 0 && spent.allSatisfy { $0.amount == 0 } && next.isEmpty }
@@ -93,9 +118,12 @@ final class TodayModel {
 
     private(set) var phase: Phase = .loading
     private(set) var day = Snapshot()
-    /// 0 yesterday, 1 today, 2 tomorrow, 3 the week (shown as today until
-    /// the week view has its own data, GET food/week).
+    /// 0 yesterday, 1 today, 2 tomorrow, 3 the week.
     private(set) var pill = 1
+    /// The week pill's numbers; nil until it has been opened.
+    private(set) var week: Week?
+    /// The signed-in user's email, from GET auth/me.
+    private(set) var email: String?
 
     private let demo: Bool
     private let link = Link.shared
@@ -108,6 +136,7 @@ final class TodayModel {
         self.demo = demo
         if demo {
             day = .demo
+            email = "michael@tarassov.me"
             phase = .shown
         }
     }
@@ -137,8 +166,13 @@ final class TodayModel {
         async let agenda: TaskAgenda? = fetch("tasks/agenda", q)
         async let habits: [HabitDays]? = fetch("habits/days", ["from": date, "to": date, "tz": Day.zone])
         async let weather: NowWeather?? = fetch("now/weather")
+        async let week: Week? = pill == 3 ? loadWeek() : nil
+        async let me: Me? = email == nil ? try? LifeOS.shared.me() : nil
         let (d, f, r, a, h, w) = await (digest, food, ribbon, agenda, habits, weather)
+        let (wk, m) = await (week, me)
         guard ticket == self.ticket else { return }
+        if let m { email = m.user.email }
+        if let wk { self.week = wk }
 
         let nothing = d == nil && f == nil && r == nil && a == nil && h == nil
         if nothing && phase == .loading && link.offline { return }
@@ -162,6 +196,7 @@ final class TodayModel {
         s.ribbon = Self.ribbon(r, meals: f?.meals.all ?? [], now: .now)
         s.next = Self.next(r, agenda: a, date: date, today: offset == 0)
         s.weather = w.flatMap { $0 }.map(Words.weather)
+        s.sections = d.map(Self.sections) ?? day.sections
         served = h ?? []
         servedDate = date
         s.habits = habitTiles()
@@ -197,6 +232,79 @@ final class TodayModel {
     }
 
     // MARK: Building the day
+
+    /// Monday to Sunday of this week: food, money, the band and the habits.
+    private func loadWeek() async -> Week {
+        let i = BodyModel.weekdayIndex(.now)
+        let monday = Day.string(-i), sunday = Day.string(6 - i)
+        async let f: FoodWeek? = fetch("food/week", ["from": monday, "tz": Day.zone])
+        async let m: MoneyReport? = fetch("money/reports/period", ["kind": "week", "date": Day.string(), "tz": Day.zone])
+        async let s: [FitnessSummary]? = fetch("fitness/summary", ["from": monday, "to": sunday])
+        async let h: [HabitDays]? = fetch("habits/days", ["from": monday, "to": sunday, "tz": Day.zone])
+        return await Self.week(f, m, s, h)
+    }
+
+    /// The week from its four answers; a missing answer leaves its numbers out.
+    nonisolated static func week(_ f: FoodWeek?, _ m: MoneyReport?, _ s: [FitnessSummary]?,
+                                 _ h: [HabitDays]?) -> Week {
+        var w = Week()
+        if let f {
+            let days = f.days.filter { $0.entries > 0 }
+            if !days.isEmpty {
+                w.kcalPerDay = days.map(\.kcal).reduce(0, +) / Double(days.count)
+                w.proteinPerDay = days.map(\.proteinG).reduce(0, +) / Double(days.count)
+            }
+            w.kcalTarget = f.targets?.kcal
+            w.proteinTarget = f.targets?.proteinG
+        }
+        w.spent = (m?.blocks ?? []).map { Spend(currency: $0.currency, amount: $0.expense, median3: $0.median3Expense) }
+        let nights = (s ?? []).compactMap(\.sleepDurationMinutes)
+        if !nights.isEmpty {
+            w.sleepAvgMinutes = Int((Double(nights.reduce(0, +)) / Double(nights.count)).rounded())
+        }
+        w.habits = (h ?? []).map { x in
+            let count: (Int, Int)
+            if x.schedule == "weekly", let per = x.perWeek {
+                count = (x.weekDone ?? 0, per)
+            } else {
+                count = (x.days.filter(\.done).count, 7)
+            }
+            return Habit(id: x.id, title: x.name, done: count.0 >= count.1, manual: false, target: nil,
+                         value: nil, unit: x.unit, auto: x.source != "manual", week: count)
+        }
+        return w
+    }
+
+    /// The sections menu from GET today: tasks, habits, goals, trips, notes.
+    /// A section the digest leaves out keeps its row with an empty note.
+    nonisolated static func sections(_ d: TodayDigest?) -> [Section] {
+        var tasks = "", habits = "", goals = "", travel = "", notes = ""
+        if let t = d?.tasks {
+            tasks = "\(t.today.filter { $0.status != "done" }.count) на сегодня"
+            if t.lateCount > 0 {
+                tasks += ", " + Words.plural(t.lateCount, "просрочена", "просрочены", "просрочено")
+            }
+            notes = "Входящее: \(t.inboxCount)"
+        }
+        if let h = d?.habits { habits = "\(h.done) из \(h.total) сегодня" }
+        if let g = d?.goals?.first {
+            goals = g.progress.map { "\(g.title): \(Int(($0 * 100).rounded()))%" } ?? g.title
+        }
+        if let trip = d?.travel?.nextTrip {
+            travel = trip.daysTo > 0
+                ? "\(trip.name) через " + Words.plural(trip.daysTo, "день", "дня", "дней")
+                : "\(trip.name): сейчас"
+        }
+        return [
+            section("tasks", "Задачи", tasks), section("habits", "Привычки", habits),
+            section("goals", "Цели", goals), section("travel", "Поездки", travel),
+            section("notes", "Заметки", notes),
+        ]
+    }
+
+    nonisolated static func section(_ path: String, _ title: String, _ note: String) -> Section {
+        Section(id: path, title: title, note: note, url: URL(string: "https://life-os.tarassov.me/" + path)!)
+    }
 
     private func fetch<T: Decodable & Sendable>(_ path: String, _ q: [String: String] = [:]) async -> T? {
         try? await link.get(path, q)
@@ -309,6 +417,13 @@ extension TodayModel.Snapshot {
             .init(id: "4", title: "Без сахара", done: true, manual: true, target: nil, value: nil, unit: "", auto: false),
         ],
         habitsDone: 2, habitsTotal: 4,
-        weather: "\u{2212}2°, ясно")
+        weather: "\u{2212}2°, ясно",
+        sections: [
+            TodayModel.section("tasks", "Задачи", "3 на сегодня, 1 просрочена"),
+            TodayModel.section("habits", "Привычки", "2 из 4 сегодня"),
+            TodayModel.section("goals", "Цели", "AWS SAA: 64%"),
+            TodayModel.section("travel", "Поездки", "Тбилиси через 18 дней"),
+            TodayModel.section("notes", "Заметки", "Входящее: 5"),
+        ])
 
 }

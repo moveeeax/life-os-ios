@@ -38,18 +38,61 @@ struct TodayDigest: Decodable, Sendable {
     struct Habits: Decodable, Sendable {
         let done: Int
         let total: Int
+        /// Names of the daily habits still open today.
+        let left: [String]
     }
 
     struct Tasks: Decodable, Sendable {
+        struct Row: Decodable, Sendable {
+            let id: String
+            let title: String
+            /// open, in_progress or done.
+            let status: String
+        }
         let lateCount: Int
         let inboxCount: Int
+        let today: [Row]
+    }
+
+    struct Goal: Decodable, Sendable {
+        let id: String
+        let title: String
+        /// 0...1; null for a pass / fail goal.
+        let progress: Double?
+        /// on_track or behind.
+        let pace: String
+    }
+
+    struct Travel: Decodable, Sendable {
+        struct Trip: Decodable, Sendable {
+            let name: String
+            /// Days until the start; zero or negative while the trip runs.
+            let daysTo: Int
+        }
+        /// The running trip, or else the next one.
+        let nextTrip: Trip?
     }
 
     let money: Money?
     let health: Health?
     let habits: Habits?
     let tasks: Tasks?
+    let goals: [Goal]?
+    let travel: Travel?
     let errors: [String]
+}
+
+// MARK: GET auth/me (schema MeResponse, not wrapped in {data})
+
+struct Me: Decodable, Sendable {
+    struct User: Decodable, Sendable {
+        let email: String
+    }
+    let user: User
+
+    static func decode(_ data: Data) throws -> Me {
+        try JSONDecoder().decode(Me.self, from: data)
+    }
 }
 
 // MARK: GET now/day (schema NowDay)

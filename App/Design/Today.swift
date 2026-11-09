@@ -29,6 +29,7 @@ struct Page<Content: View>: View {
 
 struct TodayScreen: View {
     @Environment(Shell.self) private var shell
+    @Environment(\.openURL) private var openURL
     @State private var day = 1
 
     private var model: TodayModel { shell.today }
@@ -45,8 +46,8 @@ struct TodayScreen: View {
 
             switch shell.load {
             case .loading: loading
-            case .empty: empty
-            case .ready, .offline: ready
+            case .empty where day != 3: empty
+            case .ready, .offline, .empty: if day == 3 { week } else { ready }
             }
         }
         .task(id: day) { await model.show(day) }
@@ -83,7 +84,9 @@ struct TodayScreen: View {
             AniLine(text: "Через 40 минут созвон. Пообедаем до него?", action: "Обед") { shell.open(.food) }
         }
 
-        BlockTitle(title: "Дальше", trailing: "все задачи")
+        BlockTitle(title: "Дальше", trailing: "все задачи") {
+            openURL(TodayModel.section("tasks", "", "").url)
+        }
         if d.next.isEmpty {
             EmptyBlock(text: "Дальше на этот день ничего нет.", action: "Задача") { shell.open(.task) }
         } else {
@@ -115,28 +118,76 @@ struct TodayScreen: View {
         }
     }
 
+    // MARK: The week
+
+    /// Averages of the week, what it cost, and the habits by days done: to
+    /// look at, nothing to tap.
+    @ViewBuilder private var week: some View {
+        let w = model.week ?? .init()
+        Ledger {
+            if let kcal = w.kcalPerDay {
+                Figure(value: Num.int(Int(kcal.rounded())), unit: w.kcalTarget.map { "/ " + Num.int($0) },
+                       caption: "ккал в день", progress: share(kcal, w.kcalTarget), tint: Palette.food)
+            }
+            if let protein = w.proteinPerDay {
+                Figure(value: Num.int(Int(protein.rounded())),
+                       unit: w.proteinTarget.map { "/ \(Num.int($0)) г" } ?? "г",
+                       caption: "белок в день", progress: share(protein, w.proteinTarget), tint: Palette.food)
+            }
+            if let main = w.spent.max(by: { $0.amount < $1.amount }) {
+                let others = w.spent.filter { $0.currency != main.currency && $0.amount > 0 }
+                    .map { Num.int(Int($0.amount.rounded())) + " " + Words.currency($0.currency) }
+                Figure(value: Num.int(Int(main.amount.rounded())), unit: Words.currency(main.currency),
+                       caption: (["потрачено за неделю"] + others).joined(separator: " · "),
+                       progress: main.median3.flatMap { $0 > 0 ? min(1, main.amount / $0) : nil },
+                       tint: Palette.money)
+            }
+            if let sleep = w.sleepAvgMinutes {
+                Figure(value: "\(sleep / 60) ч \(String(format: "%02d", sleep % 60))", caption: "сна в среднем",
+                       progress: min(1, Double(sleep) / 480), tint: Palette.body)
+            }
+        }
+
+        if !w.habits.isEmpty {
+            BlockTitle(title: "Привычки")
+            habitGrid(w.habits, tap: nil)
+        }
+    }
+
     /// One tap marks a habit; a counted one (water) adds one.
     private var habits: some View {
+        habitGrid(d.habits) { h in withAnimation(.snappy) { model.tap(h) } }
+    }
+
+    /// The habit tiles; without `tap` they only show.
+    private func habitGrid(_ items: [TodayModel.Habit], tap: ((TodayModel.Habit) -> Void)?) -> some View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: Space.s), GridItem(.flexible())], spacing: Space.s) {
-            ForEach(d.habits) { h in
-                Button { withAnimation(.snappy) { model.tap(h) } } label: {
-                    HStack(spacing: Space.s) {
-                        Image(systemName: h.done ? "checkmark.circle.fill" : "circle")
-                            .font(.system(size: 22))
-                            .foregroundStyle(h.done ? Palette.ink : Palette.ink3)
-                        Text(h.title).font(Typo.callout).foregroundStyle(h.done ? Palette.ink2 : Palette.ink)
-                            .strikethrough(h.done, color: Palette.ink3)
-                        Spacer(minLength: 0)
-                        if let c = h.count { Text(c).font(Typo.small).foregroundStyle(Palette.ink2) }
+            ForEach(items) { h in
+                Group {
+                    if let tap {
+                        Button { tap(h) } label: { tile(h) }.buttonStyle(.plain)
+                    } else {
+                        tile(h)
                     }
-                    .padding(.horizontal, 14).frame(height: 52)
-                    .background(Palette.paper, in: RoundedRectangle(cornerRadius: Radius.button, style: .continuous))
-                    .contentShape(RoundedRectangle(cornerRadius: Radius.button, style: .continuous))
                 }
-                .buttonStyle(.plain)
                 .accessibilityLabel(h.title + (h.count.map { ", " + $0 } ?? "") + (h.done ? ", сделано" : ""))
             }
         }
+    }
+
+    private func tile(_ h: TodayModel.Habit) -> some View {
+        HStack(spacing: Space.s) {
+            Image(systemName: h.done ? "checkmark.circle.fill" : "circle")
+                .font(.system(size: 22))
+                .foregroundStyle(h.done ? Palette.ink : Palette.ink3)
+            Text(h.title).font(Typo.callout).foregroundStyle(h.done ? Palette.ink2 : Palette.ink)
+                .strikethrough(h.done, color: Palette.ink3)
+            Spacer(minLength: 0)
+            if let c = h.count { Text(c).font(Typo.small).foregroundStyle(Palette.ink2) }
+        }
+        .padding(.horizontal, 14).frame(height: 52)
+        .background(Palette.paper, in: RoundedRectangle(cornerRadius: Radius.button, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: Radius.button, style: .continuous))
     }
 
     /// "2 из 4": done today of the active habits.

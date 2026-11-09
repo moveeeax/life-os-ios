@@ -52,6 +52,25 @@ struct FoodDay: Decodable, Sendable {
     let waterMl: Int?
 }
 
+// MARK: GET food/week (schema FoodWeek)
+
+/// Seven days of totals from a Monday, against the daily targets.
+struct FoodWeek: Decodable, Sendable {
+    struct Day: Decodable, Sendable {
+        let date: String
+        let kcal: Double
+        let proteinG: Double
+        let fatG: Double
+        let carbsG: Double
+        let entries: Int
+    }
+
+    let from: String
+    let days: [Day]
+    /// Null until the profile is complete.
+    let targets: FoodDay.Targets?
+}
+
 // MARK: GET food/water (schema FoodWater)
 
 struct FoodWater: Decodable, Sendable {

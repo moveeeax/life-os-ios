@@ -279,11 +279,16 @@ struct AniLine: View {
 struct BlockTitle: View {
     let title: String
     var trailing: String?
+    /// Makes the trailing text a link.
+    var action: (() -> Void)?
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
             Text(title).font(Typo.bodyStrong).foregroundStyle(Palette.ink)
             Spacer()
-            if let trailing { Text(trailing).font(Typo.meta).foregroundStyle(Palette.ink2) }
+            if let trailing {
+                let text = Text(trailing).font(Typo.meta).foregroundStyle(Palette.ink2)
+                if let action { Button(action: action) { text }.buttonStyle(.plain) } else { text }
+            }
         }
         .padding(.top, Space.s)
     }

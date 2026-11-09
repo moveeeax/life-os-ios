@@ -59,6 +59,11 @@ final class LifeOS {
         _ = try await raw("GET", "auth/me")
     }
 
+    /// The signed-in user (`{user}`, not wrapped in `{data}`).
+    func me() async throws -> Me {
+        try Me.decode(try await raw("GET", "auth/me").0)
+    }
+
     // MARK: Calls
 
     /// A call whose JSON answer is `{data: T}`.
