@@ -13,7 +13,7 @@ final class Chat {
     enum State: Equatable {
         /// Checking the session at start.
         case starting
-        /// No session and no saved login.
+        /// No session and no saved login: the app's SignIn takes over.
         case signedOut
         case idle
         /// The turn is queued or running.
@@ -29,17 +29,20 @@ final class Chat {
     let voice = Voice()
     private let api = LifeOS.shared
 
+    /// The session is the app's (SignIn): only checked here, never asked
+    /// for. A network that is down leaves her idle; sending says why.
     func start() async {
-        state = await api.ready() ? .idle : .signedOut
+        state = await session()
     }
 
-    func login(email: String, password: String) async {
-        problem = nil
+    private func session() async -> State {
         do {
-            try await api.login(email: email, password: password)
-            state = .idle
+            try await api.check()
+            return .idle
+        } catch LifeOS.Failure.signedOut {
+            return .signedOut
         } catch {
-            problem = Self.loginRefusal(error)
+            return .idle
         }
     }
 
@@ -61,7 +64,7 @@ final class Chat {
                 await speak(done.id)
             }
         } catch {
-            state = await api.ready() ? .idle : .signedOut
+            state = await session()
             problem = Self.refusal(error)
         }
     }
@@ -139,13 +142,5 @@ final class Chat {
             if status == 429 { return "Слишком много сообщений за час. Попробуй позже." }
             return "Сообщение не отправилось. Попробуй еще раз."
         }
-    }
-
-    private static func loginRefusal(_ error: Error) -> String {
-        guard case let LifeOS.Failure.api(status, _, _) = error else {
-            if case LifeOS.Failure.signedOut = error { return "Неверный email или пароль." }
-            return "Нет связи с сайтом."
-        }
-        return status == 429 ? "Слишком много попыток входа. Подожди немного." : "Не получилось войти."
     }
 }

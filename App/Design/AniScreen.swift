@@ -1,28 +1,38 @@
 import SwiftUI
 
 /// Ani on the whole screen: she stands in the middle, her state on top, her
-/// reply in honey under her, the records she proposes each confirmed with a
+/// reply in honey under her, the changes she proposes each confirmed with a
 /// tap, and the field to talk at the bottom. Pulled down, she hides.
+///
+/// The talk is the real one (`Chat`): what is sent goes to her agent, her
+/// reply and proposals come back in the card, and she says the reply in her
+/// voice. With -demo 1 nothing is sent: the card is the design's.
 struct AniScreen: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(Shell.self) private var shell
+    @State private var chat = Chat()
+    @State private var dictation = Dictation()
     @State private var text = ""
+    /// The design's proposals confirmed on the example day.
     @State private var confirmed: Set<Int> = []
+    /// Why the microphone did not start.
+    @State private var micProblem: String?
     private let live = !UserDefaults.standard.bool(forKey: "still")
 
     var body: some View {
         ZStack {
             if live {
-                AniView(talks: false)
+                AniView(chat: chat)
             } else {
                 Palette.fog.ignoresSafeArea()
-                AniAvatar(size: 180, mood: .bright).frame(maxHeight: .infinity, alignment: .center).offset(y: -60)
+                AniAvatar(size: 180, mood: shell.mood).frame(maxHeight: .infinity, alignment: .center).offset(y: -60)
             }
 
             VStack(spacing: Space.m) {
                 HStack {
                     HStack(spacing: 6) {
                         Circle().fill(Palette.honey).frame(width: 8, height: 8)
-                        Text("Бодрая · спал 7 ч 12").font(Typo.meta.weight(.semibold))
+                        Text(Words.aniState(shell.today.day.sleepMinutes)).font(Typo.meta.weight(.semibold))
                     }
                     .foregroundStyle(Palette.ink)
                     .padding(.horizontal, 12).frame(height: 34)
@@ -41,28 +51,46 @@ struct AniScreen: View {
                 Spacer()
 
                 reply
+                if let problem {
+                    Text(problem).font(Typo.meta).foregroundStyle(Palette.alert)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .transition(.opacity)
+                }
                 field
             }
             .padding(.horizontal, Space.l)
             .padding(.bottom, Space.s)
         }
         .gesture(DragGesture(minimumDistance: 40).onEnded { if $0.translation.height > 120 { dismiss() } })
+        .task { if !shell.demo { await chat.start() } }
+        .onDisappear { dictation.stop() }
+        .onChange(of: dictation.text) { _, heard in
+            if !heard.isEmpty { text = heard }
+        }
+        .animation(.snappy, value: chat.turn?.status)
+        .animation(.snappy, value: chat.state)
     }
+
+    private var problem: String? {
+        AniTalk.problem(signedOut: chat.state == .signedOut, chat.problem) ?? micProblem
+    }
+
+    // MARK: Her card
 
     private var reply: some View {
         VStack(alignment: .leading, spacing: Space.m) {
-            Text("Обед был в 13:15, белка пока 58 из 120. Перед ногами лучше перекусить: творог и банан по плану. Записать заранее и поставить напоминание?")
-                .font(Typo.callout)
-                .foregroundStyle(Palette.ink)
-                .fixedSize(horizontal: false, vertical: true)
-
-            VStack(spacing: 0) {
-                proposal(0, Palette.food, "Перекус · творог 5%, банан", "16:30 · ≈ 320 ккал, 28 г белка")
-                proposal(1, Palette.ink, "Напомнить в 16:20", "задача на сегодня")
+            if chat.state == .waiting {
+                Thinking()
+            } else {
+                Text(shell.demo ? AniTalk.designReply
+                     : AniTalk.line(reply: chat.turn?.reply, cue: shell.cue(for: shell.tab)?.text))
+                    .font(Typo.callout)
+                    .foregroundStyle(Palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.horizontal, Space.m)
-            .background(Palette.paper, in: RoundedRectangle(cornerRadius: Radius.button, style: .continuous))
+            proposals
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(Space.l)
         .background(Palette.honeySoft, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
         .overlay(alignment: .topLeading) {
@@ -72,22 +100,67 @@ struct AniScreen: View {
         }
     }
 
-    private func proposal(_ i: Int, _ tint: Color, _ title: String, _ sub: String) -> some View {
+    /// Under her words: the design's two on the example day, what her agent
+    /// proposes in the turn, or before any turn the action of her cue here.
+    @ViewBuilder private var proposals: some View {
+        if shell.demo {
+            rows {
+                proposal(0, Palette.food, "Перекус · творог 5%, банан", "16:30 · ≈ 320 ккал, 28 г белка") {
+                    demoConfirm(0)
+                }
+                proposal(1, Palette.ink, "Напомнить в 16:20", "задача на сегодня") { demoConfirm(1) }
+            }
+        } else if let turn = chat.turn {
+            if !turn.actions.isEmpty {
+                rows {
+                    ForEach(Array(turn.actions.enumerated()), id: \.element.id) { i, action in
+                        let pending = action.status == "pending"
+                        proposal(i, Palette.ink, action.summary, AniTalk.kindWord(action.kind),
+                                 word: pending ? nil : AniTalk.word(action.status)) {
+                            Task { await chat.confirm(action) }
+                        }
+                    }
+                }
+            }
+        } else if let cue = shell.cue(for: shell.tab), let action = cue.action, let kind = cue.kind {
+            rows {
+                proposal(0, kind.tint, action, kind.title, button: action) { openSheet(kind) }
+            }
+        }
+    }
+
+    private func rows(@ViewBuilder _ content: () -> some View) -> some View {
+        VStack(spacing: 0) { content() }
+            .padding(.horizontal, Space.m)
+            .background(Palette.paper, in: RoundedRectangle(cornerRadius: Radius.button, style: .continuous))
+    }
+
+    /// One proposal: a dot, what it is, and "Да" (or the cue's action) until
+    /// answered; then a check, or the word of where it stands.
+    private func proposal(_ i: Int, _ tint: Color, _ title: String, _ sub: String?,
+                          button: String = "Да", word: String? = nil,
+                          action: @escaping () -> Void) -> some View {
         HStack(spacing: Space.m) {
             Circle().fill(tint).frame(width: 8, height: 8)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(Typo.callout).foregroundStyle(Palette.ink)
-                Text(sub).font(Typo.meta).foregroundStyle(Palette.ink2)
+                if let sub { Text(sub).font(Typo.meta).foregroundStyle(Palette.ink2) }
             }
             Spacer()
-            if confirmed.contains(i) {
+            if let word {
+                Text(word).font(Typo.meta).foregroundStyle(Palette.ink2)
+                    .frame(minWidth: 44, minHeight: 36)
+            } else if confirmed.contains(i) && shell.demo {
                 Image(systemName: "checkmark").font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink)
                     .frame(width: 44, height: 36)
             } else {
-                Button { withAnimation(.snappy) { _ = confirmed.insert(i) } } label: {
-                    Text("Да").font(Typo.meta.weight(.semibold)).foregroundStyle(Palette.onInk)
-                        .frame(width: 52, height: 36)
+                Button(action: action) {
+                    Text(button).font(Typo.meta.weight(.semibold)).foregroundStyle(Palette.onInk)
+                        .padding(.horizontal, 14)
+                        .frame(minWidth: 52, minHeight: 36)
                         .background(Palette.ink, in: Capsule())
+                        // 44 pt to the touch, 36 to the eye.
+                        .contentShape(Rectangle().inset(by: -4))
                 }
                 .buttonStyle(.plain)
             }
@@ -96,23 +169,141 @@ struct AniScreen: View {
         .overlay(alignment: .top) { if i > 0 { Rectangle().fill(Palette.hairline).frame(height: 1) } }
     }
 
+    private func demoConfirm(_ i: Int) {
+        withAnimation(.snappy) { _ = confirmed.insert(i) }
+    }
+
+    /// The cue's action is a record in the input sheet: she steps aside first,
+    /// since the sheet opens under her screen.
+    private func openSheet(_ kind: Kind) {
+        dismiss()
+        Task {
+            try? await Task.sleep(for: .milliseconds(450))
+            shell.open(kind)
+        }
+    }
+
+    // MARK: The field
+
     private var field: some View {
         HStack(spacing: Space.s) {
             TextField("Сказать Ани", text: $text, axis: .vertical)
                 .font(Typo.body)
                 .lineLimit(1...4)
+                .submitLabel(.send)
+                .onSubmit(send)
                 .padding(.leading, Space.l)
-            Button {} label: {
-                Image(systemName: text.isEmpty ? "mic.fill" : "arrow.up")
+            Button { text.isEmpty ? mic() : send() } label: {
+                Image(systemName: text.isEmpty ? (dictation.listening ? "waveform" : "mic.fill") : "arrow.up")
                     .font(.system(size: 17, weight: .semibold))
+                    .symbolEffect(.variableColor.iterative, isActive: dictation.listening)
                     .foregroundStyle(Palette.onInk)
                     .frame(width: 44, height: 44)
                     .background(Palette.ink, in: Circle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(text.isEmpty ? (dictation.listening ? "Хватит слушать" : "Сказать голосом")
+                                             : "Отправить")
         }
         .padding(5)
         .background(.regularMaterial, in: Capsule())
+    }
+
+    /// Sends the field to her; kept while she still answers the last one.
+    private func send() {
+        if dictation.listening { dictation.stop() }
+        let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !message.isEmpty, !shell.demo, chat.state == .idle else { return }
+        text = ""
+        micProblem = nil
+        Task { await chat.send(message) }
+    }
+
+    /// The microphone: listens until tapped again; what it hears goes into
+    /// the field, and it is sent when it stops.
+    private func mic() {
+        if dictation.listening {
+            withAnimation { dictation.stop() }
+            send()
+            return
+        }
+        micProblem = nil
+        hideKeyboard()
+        Task {
+            do { try await dictation.start() } catch {
+                withAnimation(.snappy) { micProblem = AniTalk.micRefusal(error) }
+            }
+        }
+    }
+
+    private func hideKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+}
+
+/// The words of Ani's card, without the view: what she says, why something
+/// did not go, and where a proposal stands.
+enum AniTalk {
+    /// Her reply on the example day, as the design draws it.
+    static let designReply = "Обед был в 13:15, белка пока 58 из 120. Перед ногами лучше перекусить: "
+        + "творог и банан по плану. Записать заранее и поставить напоминание?"
+
+    /// Her reply to the last turn; before one (or when it has no words), her
+    /// cue in the section in front; else a greeting.
+    nonisolated static func line(reply: String?, cue: String?) -> String {
+        if let reply, !reply.isEmpty { return reply }
+        if let cue, !cue.isEmpty { return cue }
+        return "Привет. Что записать?"
+    }
+
+    /// The line under the card: the chat's own, or the session gone.
+    nonisolated static func problem(signedOut: Bool, _ problem: String?) -> String? {
+        problem ?? (signedOut ? "Сессия закончилась, войди снова." : nil)
+    }
+
+    /// Where a proposal stands once answered (the site's chat.ts).
+    nonisolated static func word(_ status: String) -> String {
+        switch status {
+        case "confirmed", "running": "делаю…"
+        case "done": "готово"
+        case "failed": "не вышло"
+        case "cancelled": "отменено"
+        case "expired": "истекло"
+        default: status
+        }
+    }
+
+    /// What a proposal touches, by its kind (openapi AniAction.kind).
+    nonisolated static func kindWord(_ kind: String) -> String? {
+        switch kind {
+        case "create_task", "complete_task": "задача"
+        case "check_habit": "привычка"
+        case "add_note", "journal_note": "заметка"
+        case "tg_send", "tg_edit": "Telegram"
+        case "calendar_add", "calendar_move", "calendar_remove": "календарь"
+        default: nil
+        }
+    }
+
+    /// Why the microphone did not start.
+    nonisolated static func micRefusal(_ error: Error) -> String {
+        if case Dictation.Failure.denied = error {
+            return "Нет доступа к микрофону. Разреши его в Настройках или напиши текстом."
+        }
+        return "Голос сейчас недоступен. Напиши текстом."
+    }
+}
+
+/// Three dots while her agent works on the reply.
+private struct Thinking: View {
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.4)) { context in
+            let n = Int(context.date.timeIntervalSinceReferenceDate / 0.4) % 3 + 1
+            Text(String(repeating: "●", count: n) + String(repeating: "○", count: 3 - n))
+                .font(Typo.meta)
+                .foregroundStyle(Palette.ink2)
+        }
+        .accessibilityLabel("Ани думает")
     }
 }
 

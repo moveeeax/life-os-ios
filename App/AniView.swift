@@ -1,15 +1,16 @@
 import RealityKit
 import SwiftUI
 
-/// The whole screen: Ani at full height, living as on the site, and the talk
-/// with her over it (ChatView). A horizontal drag turns her round, a tap greets.
+/// Ani at full height, living as on the site; the talk is drawn by the
+/// screen around her (AniScreen), whose `Chat` gives her the voice to move
+/// her mouth to. A horizontal drag turns her round, a tap greets.
 struct AniView: View {
-    /// False when the talk is drawn by the screen around her (AniScreen).
-    var talks = true
+    /// The talk whose voice she speaks with; her own when none is given.
+    var chat: Chat?
     @State private var update: EventSubscription?
     @State private var player: Player?
     @State private var spin = Spin()
-    @State private var chat = Chat()
+    @State private var own = Chat()
     @State private var status = "Loading Ani…"
 
     var body: some View {
@@ -52,7 +53,7 @@ struct AniView: View {
                     return
                 }
                 let springs = Self.physical().flatMap { Springs(rig: rig, physical: $0) }
-                let player = Player(rig: rig, springs: springs, life: life, face: face, voice: chat.voice)
+                let player = Player(rig: rig, springs: springs, life: life, face: face, voice: (chat ?? own).voice)
                 let spin = self.spin
                 self.player = player
                 status = springs == nil ? "No springs: Resources/rig.json missing" : ""
@@ -75,8 +76,6 @@ struct AniView: View {
                     }
             )
 
-            if talks { ChatView(chat: chat) }
-
             if !status.isEmpty {
                 Text(status)
                     .font(.footnote)
@@ -85,7 +84,6 @@ struct AniView: View {
                     .padding(.top, 8)
             }
         }
-        .task { if talks { await chat.start() } }
     }
 
     private func hideKeyboard() {
