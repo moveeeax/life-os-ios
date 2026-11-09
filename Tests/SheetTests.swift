@@ -19,10 +19,16 @@ final class FakeAPI {
 
     private(set) var sent: [Sent] = []
     var tasks: String = "[]"
+    /// The account the money parse names (null for none).
+    var moneyAccount: String? = "a1"
+    /// The receipt's own total, when the money parse gives one.
+    var receipt: (amount: Double, currency: String)?
     /// POST money/transactions/{id}/confirm answers 500.
     var failConfirm = false
     /// DELETE answers 500.
     var failDelete = false
+    /// POST tasks/parse/{id}/accept answers 400.
+    var failTaskAccept = false
     /// Each GET of a parse job waits this long.
     var delay: Duration = .zero
 
@@ -39,6 +45,9 @@ final class FakeAPI {
         if failConfirm && path.hasSuffix("/confirm") || failDelete && m == "DELETE" {
             throw LifeOS.Failure.api(status: 500, code: "internal_error", message: "")
         }
+        if failTaskAccept && path.hasSuffix("/accept") && path.hasPrefix("tasks") {
+            throw LifeOS.Failure.api(status: 400, code: "invalid_body", message: "")
+        }
         switch (m, path) {
         case ("POST", "food/parse"): return Data(#"{"data": {"id": "f1", "status": "queued"}}"#.utf8)
         case ("POST", "money/parse"): return Data(#"{"data": {"id": "m1", "status": "queued"}}"#.utf8)
@@ -52,9 +61,12 @@ final class FakeAPI {
         case ("GET", "money/parse/m1"):
             return Data("""
             {"data": {"id": "m1", "kind": "text", "status": "done", "error": null, "result": [
-              {"type": "expense", "date": "2026-11-09", "time": "13:20", "account_id": "a1", "amount": 2400,
-               "merchant": "Кафе", "name": "кофе с сырником", "category_id": "c1", "receipt_amount": null,
-               "receipt_currency": null, "fx_note": "", "confidence": 0.9, "note": ""}]}}
+              {"type": "expense", "date": "2026-11-09", "time": "13:20",
+               "account_id": \(moneyAccount.map { "\"\($0)\"" } ?? "null"), "amount": 2400,
+               "merchant": "Кафе", "name": "кофе с сырником", "category_id": "c1",
+               "receipt_amount": \(receipt.map { "\($0.amount)" } ?? "null"),
+               "receipt_currency": \(receipt.map { "\"\($0.currency)\"" } ?? "null"),
+               "fx_note": "", "confidence": 0.9, "note": ""}]}}
             """.utf8)
         case ("GET", "tasks/parse/t1"):
             return Data(#"{"data": {"id": "t1", "status": "done", "error": null, "result": \#(tasks)}}"#.utf8)
@@ -77,6 +89,21 @@ final class FakeAPI {
 /// The food and money parses give a line each; tasks give none.
 @MainActor func fakeFoodAndMoney(_ m: String, _ path: String, _ q: [String: String], _ body: Data?) async throws -> Data {
     try await FakeAPI().call(m, path, q, body)
+}
+
+/// A shell whose money has accounts: a1 Kaspi (KZT card), cash (KZT), usd
+/// (USD card), old (archived KZT card); category c1 Кафе.
+@MainActor func shellWithAccounts() -> Shell {
+    let shell = Shell()
+    shell.money.use(accounts: [
+        .init(id: "a1", name: "Kaspi", bank: "Kaspi", kind: "card", currency: "KZT", balance: 0, archived: false),
+        .init(id: "cash", name: "Наличные", bank: "", kind: "cash", currency: "KZT", balance: 0, archived: false),
+        .init(id: "usd", name: "Freedom USD", bank: "Freedom", kind: "card", currency: "USD", balance: 0, archived: false),
+        .init(id: "old", name: "Старая", bank: "", kind: "card", currency: "KZT", balance: 0, archived: true),
+    ], categories: [
+        .init(id: "c1", name: "Кафе", kind: "expense", budgetMax: nil, budgetCurrency: nil, archived: false),
+    ])
+    return shell
 }
 
 @MainActor
@@ -112,7 +139,7 @@ struct SheetTests {
 
     @Test func savesBothAndUndoes() async {
         let api = FakeAPI()
-        let m = SheetModel(kind: .auto, mode: .empty, shell: Shell(), parse: api.parse, after: { _ in })
+        let m = SheetModel(kind: .auto, mode: .empty, shell: shellWithAccounts(), parse: api.parse, after: { _ in })
         m.text = "кофе с сырником 2400"
         await m.submit()
         await m.save()
@@ -139,7 +166,7 @@ struct SheetTests {
 
     @Test func aRowTurnedOffIsNotSaved() async {
         let api = FakeAPI()
-        let m = SheetModel(kind: .auto, mode: .empty, shell: Shell(), parse: api.parse, after: { _ in })
+        let m = SheetModel(kind: .auto, mode: .empty, shell: shellWithAccounts(), parse: api.parse, after: { _ in })
         m.text = "кофе с сырником 2400"
         await m.submit()
         m.toggle(m.rows[1].id)
@@ -239,30 +266,77 @@ struct SheetTests {
         return try! Wire.decode(MoneyParseLine.self, from: Data(json.utf8))
     }
 
-    @Test func theCurrencyComesFromTheParseNotTheChosenAccount() {
-        let a = Self.accounts
-        #expect(SheetModel.currency(Self.line(account: "usd"), accounts: a, fallback: a[1]) == "USD")
-        #expect(SheetModel.currency(Self.line(receipt: "EUR"), accounts: a, fallback: a[1]) == "EUR")
-        #expect(SheetModel.currency(Self.line(), accounts: a, fallback: a[1]) == "KZT")
-        #expect(SheetModel.currency(Self.line(), accounts: a, fallback: nil) == nil)
+    @Test func theParsedAccountMustBeOpen() {
+        let a = Self.accounts + [.init(id: "old", name: "Старая", bank: "", kind: "card", currency: "KZT",
+                                       balance: 0, archived: true)]
+        let open = a.filter { !$0.archived }
+        #expect(SheetModel.parsedAccount(Self.line(account: "usd"), open: open)?.currency == "USD")
+        #expect(SheetModel.parsedAccount(Self.line(account: "old"), open: open) == nil)
+        #expect(SheetModel.parsedAccount(Self.line(account: "nope"), open: open) == nil)
+        // The receipt's currency is the receipt's, not the amount's.
+        #expect(SheetModel.parsedAccount(Self.line(receipt: "EUR"), open: open) == nil)
     }
 
-    @Test func theMenuOffersOnlyAccountsInTheRowsCurrency() {
+    @Test func theMenuOffersAccountsByCurrency() {
         let a = Self.accounts
         #expect(SheetModel.choices("KZT", a).map(\.id) == ["kaspi", "cash"])
         #expect(SheetModel.choices("USD", a).map(\.id) == ["usd"])
-        #expect(SheetModel.choices("EUR", a).isEmpty)
+        #expect(SheetModel.choices(nil, a).map(\.id) == ["kaspi", "usd", "cash"])
     }
 
-    @Test func anAccountInAnotherCurrencyIsRefused() async {
+    @Test func aNamedAccountKeepsItsCurrency() async {
         let api = FakeAPI()
-        let m = SheetModel(kind: .spend, mode: .empty, shell: Shell(), parse: api.parse, after: { _ in })
+        let m = SheetModel(kind: .spend, mode: .empty, shell: shellWithAccounts(), parse: api.parse, after: { _ in })
         m.text = "кофе 2400"
         await m.submit()
-        let before = m.rows[0]
-        m.setAccount("usd", for: before.id)   // not among the accounts the shell has in its currency
-        #expect(m.rows[0].accountId == before.accountId)
-        #expect(m.rows[0].value == before.value)
+        let id = m.rows[0].id
+        #expect(m.rows[0].value == "2 400 ₸")
+        #expect(m.accounts(for: id).map(\.id) == ["a1", "cash"])
+        m.setAccount("usd", for: id)          // another currency: refused
+        #expect(m.rows[0].accountId == "a1")
+        #expect(m.rows[0].value == "2 400 ₸")
+        m.setAccount("cash", for: id)
+        #expect(m.rows[0].accountId == "cash")
+        #expect(m.rows[0].value == "2 400 ₸")
+    }
+
+    @Test func withoutANamedAccountTheChosenOneLabelsTheAmount() async {
+        let api = FakeAPI()
+        api.moneyAccount = nil
+        api.receipt = (5, "USD")
+        let m = SheetModel(kind: .spend, mode: .empty, shell: shellWithAccounts(), parse: api.parse, after: { _ in })
+        m.text = "кофе 2400"
+        await m.submit()
+        let id = m.rows[0].id
+        #expect(m.rows[0].accountId == "a1")      // the default: first open card
+        #expect(m.rows[0].value == "2 400 ₸")
+        #expect(m.rows[0].sub.contains("чек 5 $"))
+        #expect(m.accounts(for: id).map(\.id) == ["a1", "usd", "cash"])
+        m.setAccount("usd", for: id)
+        #expect(m.rows[0].value == "2 400 $")     // same number, the booking account's currency
+    }
+
+    @Test func anArchivedParsedAccountIsNone() async {
+        let api = FakeAPI()
+        api.moneyAccount = "old"
+        let m = SheetModel(kind: .spend, mode: .empty, shell: shellWithAccounts(), parse: api.parse, after: { _ in })
+        m.text = "кофе 2400"
+        await m.submit()
+        #expect(m.rows[0].accountId == "a1")
+        #expect(m.accounts(for: m.rows[0].id).count == 3)
+    }
+
+    @Test func aFailedPartSaysItWasNotWritten() async {
+        let api = FakeAPI()
+        api.tasks = #"[{"title": "Позвонить в банк", "area": "finance", "effort": null, "due": null}]"#
+        api.failTaskAccept = true
+        let m = SheetModel(kind: .auto, mode: .empty, shell: shellWithAccounts(), parse: api.parse, after: { _ in })
+        m.text = "кофе с сырником 2400, позвонить в банк"
+        await m.submit()
+        #expect(m.rows.count == 3)
+        await m.save()
+        #expect(m.saved?.title == "Записано: 2 записи")
+        #expect(m.saved?.sub.contains(" · не записано: ") == true)
     }
 
     @Test func theLedgerLineCarriesTheReceipt() {
@@ -282,7 +356,7 @@ struct SheetTests {
     @Test func aFailedConfirmIsSaid() async {
         let api = FakeAPI()
         api.failConfirm = true
-        let m = SheetModel(kind: .spend, mode: .empty, shell: Shell(), parse: api.parse, after: { _ in })
+        let m = SheetModel(kind: .spend, mode: .empty, shell: shellWithAccounts(), parse: api.parse, after: { _ in })
         m.text = "кофе 2400"
         await m.submit()
         await m.save()

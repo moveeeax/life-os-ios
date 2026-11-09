@@ -109,6 +109,13 @@ final class MoneyModel {
         }
     }
 
+    /// Accounts and categories given by hand, without the network (tests
+    /// and previews).
+    func use(accounts: [MoneyAccount], categories: [MoneyCategory] = []) {
+        self.accounts = accounts
+        categoryList = categories
+    }
+
     /// The accounts a line can go to: not archived.
     var openAccounts: [MoneyAccount] { accounts.filter { !$0.archived } }
 

@@ -27,9 +27,7 @@ extension SheetModel {
         // A ledger row needs an account and a category of its kind.
         for r in on where r.kind == .spend {
             if r.accountId == nil {
-                let hint = r.currency.map { "Нет счета в \(Words.currency($0)). Заведи его на сайте или убери строку." }
-                    ?? "Коснись строки траты и выбери счет, или заведи счет на сайте."
-                problem = ("Нет счета", hint)
+                problem = ("Нет счета", "Коснись строки траты и выбери счет, или заведи счет на сайте.")
                 return
             }
             if r.categoryId == nil {
@@ -45,6 +43,8 @@ extension SheetModel {
         var count = 0
         var parts: [String] = []
         var failures: [String] = []
+        /// Written, but with something left to do.
+        var notes: [String] = []
         var undoable = true
         var touched: Set<Kind> = []
 
@@ -90,7 +90,7 @@ extension SheetModel {
                     catch { pending += 1 }
                 }
                 if pending > 0 {
-                    failures.append(Words.plural(pending, "трата ждет", "траты ждут", "трат ждут")
+                    notes.append(Words.plural(pending, "трата ждет", "траты ждут", "трат ждут")
                                     + " подтверждения на сайте")
                 }
                 undos += ids.map { .call(method: "DELETE", path: "money/transactions/\($0)") }
@@ -179,7 +179,8 @@ extension SheetModel {
             return
         }
         var sub = parts.joined(separator: " · ")
-        if !failures.isEmpty { sub += " · " + failures.joined(separator: " · ") }
+        if !notes.isEmpty { sub += " · " + notes.joined(separator: " · ") }
+        if !failures.isEmpty { sub += " · не записано: " + failures.joined(separator: "; ") }
         saved = ("Записано: \(Words.records(count))", sub)
         canUndo = undoable && !undos.isEmpty
         mode = .saved

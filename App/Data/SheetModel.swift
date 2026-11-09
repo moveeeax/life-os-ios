@@ -14,9 +14,13 @@ struct Proposal: Identifiable {
     var accountId: String?
     var categoryId: String?
     var grams: Double?
-    /// A money row's currency: fixed by the parse, never converted; the
-    /// account can change only to one in it.
+    /// A money row's currency: the account's it goes to; nothing is ever
+    /// converted.
     var currency: String?
+    /// The parse named the account, so the currency is known: the account
+    /// can change only to another in it. Otherwise any open account, and
+    /// the currency follows the one chosen.
+    var locked = false
 }
 
 /// The input sheet: the phrase, the kind, what the parse proposes, what was
@@ -199,35 +203,38 @@ final class SheetModel {
         rows[i].on.toggle()
     }
 
-    /// Another account in the row's currency; one in another currency is
-    /// refused (the amount is never converted here).
+    /// Another account for a money row: in the row's currency when the
+    /// parse named the account, else any open one (the amount is never
+    /// converted; it is labelled by the account that books it).
     func setAccount(_ account: String, for id: Proposal.ID) {
         guard let i = rows.firstIndex(where: { $0.id == id }), let line = moneyLines[id],
               accounts(for: id).contains(where: { $0.id == account }) else { return }
-        rows[i] = moneyRow(id, line, account: account, category: rows[i].categoryId, on: rows[i].on)
+        rows[i] = moneyRow(id, line, account: account, category: rows[i].categoryId, on: rows[i].on,
+                           locked: rows[i].locked)
         problem = nil
     }
 
     func setCategory(_ category: String, for id: Proposal.ID) {
         guard let i = rows.firstIndex(where: { $0.id == id }), let line = moneyLines[id] else { return }
-        rows[i] = moneyRow(id, line, account: rows[i].accountId, category: category, on: rows[i].on)
+        rows[i] = moneyRow(id, line, account: rows[i].accountId, category: category, on: rows[i].on,
+                           locked: rows[i].locked)
         problem = nil
     }
 
-    /// The accounts a money row can go to: open, in its currency.
+    /// The accounts a money row can go to: open ones, in its currency when
+    /// the parse named the account.
     func accounts(for id: Proposal.ID) -> [MoneyAccount] {
-        let currency = rows.first { $0.id == id }?.currency
-        return Self.choices(currency, shell.money.openAccounts)
+        guard let row = rows.first(where: { $0.id == id }) else { return [] }
+        return Self.choices(row.locked ? row.currency : nil, shell.money.openAccounts)
     }
 
-    /// The currency of a parsed amount: the account the text named, else
-    /// the receipt's, else the default account's (what the parse assumes
-    /// when the text names neither). Nil when nothing tells.
-    nonisolated static func currency(_ line: MoneyParseLine, accounts: [MoneyAccount],
-                                     fallback: MoneyAccount?) -> String? {
-        if let id = line.accountId, let a = accounts.first(where: { $0.id == id }) { return a.currency }
-        if let r = line.receiptCurrency { return r }
-        return fallback?.currency
+    /// The account the parse named, when it is one of the open accounts.
+    /// `amount` is in that account's currency (the server's parse prompt,
+    /// life-os-cpp deploy/money-llm-configmap.yaml, rule 3); the receipt's
+    /// currency is the receipt's own and never says the amount's. An
+    /// archived or unknown account counts as none.
+    nonisolated static func parsedAccount(_ line: MoneyParseLine, open: [MoneyAccount]) -> MoneyAccount? {
+        line.accountId.flatMap { id in open.first { $0.id == id } }
     }
 
     /// The open accounts in a currency (all of them when it is unknown);
@@ -280,9 +287,10 @@ final class SheetModel {
         for (i, line) in job.lines.enumerated() {
             let id = "money-\(i)"
             moneyLines[id] = line
-            let currency = Self.currency(line, accounts: shell.money.accounts, fallback: shell.money.defaultAccount)
-            let account = line.accountId ?? Self.choices(currency, shell.money.openAccounts).first?.id
-            rows.append(moneyRow(id, line, account: account, category: line.categoryId, on: true, currency: currency))
+            let named = Self.parsedAccount(line, open: shell.money.openAccounts)
+            let account = named?.id ?? shell.money.defaultAccount?.id
+            rows.append(moneyRow(id, line, account: account, category: line.categoryId, on: true,
+                                 locked: named != nil))
         }
     }
 
@@ -325,19 +333,21 @@ final class SheetModel {
     }
 
     func moneyRow(_ id: String, _ line: MoneyParseLine, account: String?, category: String?, on: Bool,
-                  currency: String?? = nil) -> Proposal {
+                  locked: Bool) -> Proposal {
         let acc = account.flatMap { a in shell.money.accounts.first { $0.id == a } }
-        // The row keeps the currency it was parsed in.
-        let currency = currency ?? rows.first { $0.id == id }?.currency
+        let currency = acc?.currency
         let cat = category.flatMap { c in shell.money.categoryList.first { $0.id == c } }
         let head = line.type == "income" ? "Доход" : "Трата"
         let title = [head, cat?.name ?? (category == nil ? "Без категории" : nil), acc?.name]
             .compactMap { $0 }.joined(separator: " · ")
-        let sub = Words.dayLabel(line.date) + (line.time.map { ", " + Day.clock($0) } ?? "")
+        var sub = Words.dayLabel(line.date) + (line.time.map { ", " + Day.clock($0) } ?? "")
+        if let a = line.receiptAmount, let c = line.receiptCurrency {
+            sub += " · чек " + MoneyModel.money(a, c)
+        }
         let amount = MoneyModel.money(line.amount, currency ?? "").trimmingCharacters(in: .whitespaces)
         return Proposal(id: id, kind: .spend, tint: Kind.spend.tint, title: title, sub: sub,
                         value: (line.type == "income" ? "+" : "") + amount,
-                        on: on, accountId: account, categoryId: category, currency: currency)
+                        on: on, accountId: account, categoryId: category, currency: currency, locked: locked)
     }
 
     /// "талия 84, грудь 102" in the order of the tape form.
@@ -385,7 +395,7 @@ final class SheetModel {
             m.rows = [
                 Proposal(id: "money-0", kind: .spend, tint: Palette.money, title: "Трата · Кафе · Kaspi",
                          sub: "сегодня, 13:20", value: "2 400 ₸", accountId: "kaspi", categoryId: "cafe",
-                         currency: "KZT"),
+                         currency: "KZT", locked: true),
                 Proposal(id: "food-0", kind: .food, tint: Palette.food, title: "Перекус · капучино, сырник",
                          sub: "≈ 22 г белка", value: "≈ 420 ккал", grams: 300),
             ]
