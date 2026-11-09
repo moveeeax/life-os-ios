@@ -42,7 +42,7 @@ enum AniCues {
             let due: [(key: String, after: Int)] = [("dinner", 20 * 60), ("lunch", 13 * 60 + 30), ("breakfast", 10 * 60 + 30)]
             if let missed = due.first(where: { minute >= $0.after && !logged(food, $0.key) }) {
                 let title = FoodModel.order.first { $0.key == missed.key }?.title ?? missed.key
-                out.append(Cue(id: "meal-missing", tab: .food, text: "\(title) еще не записан. Запишем?",
+                out.append(Cue(id: "meal-missing-\(missed.key)", tab: .food, text: "\(title) еще не записан. Запишем?",
                                action: title, kind: .food))
             }
         }
@@ -93,6 +93,19 @@ enum AniCues {
                 action: "Замер", kind: .measure),
             money,
         ]
+    }
+
+    /// What the swipe on the knob sends away: the cue of the tab in front,
+    /// else the first.
+    nonisolated static func dismissTarget(_ cues: [Cue], tab: Tab) -> Cue? {
+        cues.first { $0.tab == tab } ?? cues.first
+    }
+
+    /// Today's snapshot for the rules: the day shown when the pills are on
+    /// today, else the last today seen (none yet: an empty day).
+    nonisolated static func today(offset: Int, shown: TodayModel.Snapshot,
+                                  last: TodayModel.Snapshot?) -> TodayModel.Snapshot {
+        offset == 0 ? shown : last ?? TodayModel.Snapshot()
     }
 
     /// Something is written for the meal: a time, calories or a name.

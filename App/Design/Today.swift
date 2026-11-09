@@ -50,7 +50,11 @@ struct TodayScreen: View {
             case .ready, .offline, .empty: if day == 3 { week } else { ready }
             }
         }
-        .task(id: day) { await model.show(day) }
+        .task(id: day) {
+            await model.show(day)
+            // Back on today: the cues from today's day again.
+            if day == 1 { shell.updateCues() }
+        }
     }
 
     // MARK: Ready

@@ -97,6 +97,8 @@ final class Shell {
     let forcedWants: Bool?
     /// What Ani has to say now (AniCues), without the ones swiped away today.
     private(set) var cues: [Cue] = []
+    /// Today's snapshot as last seen with the pills on today.
+    @ObservationIgnored private var lastToday: TodayModel.Snapshot?
     var workout: Bool
     var hour: Int
     /// Example data, no network (-demo 1).
@@ -267,6 +269,7 @@ final class Shell {
         money = MoneyModel(demo: false)
         training = WorkoutModel(demo: false)
         cues = []
+        lastToday = nil
         Task { await LifeOS.shared.logout() }
     }
 
@@ -289,18 +292,23 @@ final class Shell {
     }
 
     /// The swipe on the knob: the first cue is gone until tomorrow.
+    /// The swipe on the knob: the cue of the tab in front (else the first)
+    /// is gone until tomorrow; on the example day only from the list.
     func dismissCue() {
-        guard let first = cues.first else { return }
-        UserDefaults.standard.set(true, forKey: Self.dismissedKey(first.id))
-        cues.removeFirst()
+        guard let cue = AniCues.dismissTarget(cues, tab: tab) else { return }
+        if !demo { UserDefaults.standard.set(true, forKey: Self.dismissedKey(cue.id)) }
+        cues.removeAll { $0.id == cue.id }
     }
 
-    /// The cues again from what the screens have loaded; a model still
-    /// loading gives none of its own.
+    /// The cues again from what the screens have loaded, at this minute; a
+    /// model still loading gives none of its own. Called after a refresh,
+    /// once a minute while the app is in front, on a tab change and when
+    /// the Today pills come back to today.
     func updateCues() {
         guard !demo else { return }
+        if today.offset == 0 { lastToday = today.day }
         let all = AniCues.cues(
-            today: today.offset == 0 ? today.day : TodayModel.Snapshot(),
+            today: AniCues.today(offset: today.offset, shown: today.day, last: lastToday),
             food: food.phase == .shown ? food.day : nil,
             body: body.phase == .shown ? body.week : nil,
             money: money.phase == .shown ? money.month : nil,
@@ -367,6 +375,17 @@ struct Root: View {
         .task { await shell.start() }
         .onChange(of: scene) { _, now in
             if now == .active { Task { await shell.refresh() } }
+        }
+        .onChange(of: shell.tab) { shell.updateCues() }
+        // The rules hang on the clock: once a minute while the app is in
+        // front; the task is cancelled when it goes to the background.
+        .task(id: scene == .active) {
+            guard scene == .active else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60))
+                guard !Task.isCancelled else { return }
+                shell.updateCues()
+            }
         }
     }
 

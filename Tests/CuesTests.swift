@@ -43,17 +43,19 @@ private func at(_ hour: Int, _ minute: Int) -> Date {
         var f = FoodModel.Snapshot.demo
         f.meals[1] = .init(id: "lunch", title: "Обед")
         let lunch = AniCues.cues(today: t, food: f, body: nil, money: nil, now: at(14, 0))
-        #expect(lunch.first == Cue(id: "meal-missing", tab: .food, text: "Обед еще не записан. Запишем?",
+        #expect(lunch.first == Cue(id: "meal-missing-lunch", tab: .food, text: "Обед еще не записан. Запишем?",
                                     action: "Обед", kind: .food))
         // Lunch not missed yet at 13:00.
         #expect(AniCues.cues(today: t, food: f, body: nil, money: nil, now: at(13, 0)).isEmpty)
         let dinner = AniCues.cues(today: t, food: .demo, body: nil, money: nil, now: at(20, 30))
         #expect(dinner.first?.text == "Ужин еще не записан. Запишем?")
+        #expect(dinner.first?.id == "meal-missing-dinner")
         var morning = FoodModel.Snapshot.demo
         morning.meals[0] = .init(id: "breakfast", title: "Завтрак")
         let breakfast = AniCues.cues(today: t, food: morning, body: nil, money: nil, now: at(11, 0))
         #expect(breakfast.first?.text == "Завтрак еще не записан. Запишем?")
         #expect(breakfast.first?.action == "Завтрак")
+        #expect(breakfast.first?.id == "meal-missing-breakfast")
     }
 
     @Test func sleepShort() {
@@ -83,6 +85,24 @@ private func at(_ hour: Int, _ minute: Int) -> Date {
         let c = AniCues.cues(today: t, food: nil, body: nil, money: .demo, now: at(9, 0))
         #expect(c == [Cue(id: "budget-over", tab: .money, text: "«Кафе» уже на \(Num.int(3800)) ₸ выше бюджета.",
                           action: nil, kind: nil)])
+    }
+
+    @Test func dismissTarget() {
+        let all = AniCues.demo(wants: true)
+        // The tab's own cue first; a tab without one gives the first cue.
+        #expect(AniCues.dismissTarget(all, tab: .body)?.id == "measure-stale")
+        #expect(AniCues.dismissTarget(all, tab: .today)?.id == "meeting-soon")
+        #expect(AniCues.dismissTarget(AniCues.demo(wants: false), tab: .food)?.id == "budget-over")
+        #expect(AniCues.dismissTarget([], tab: .food) == nil)
+    }
+
+    @Test func todaySnapshotForCues() {
+        var last = TodayModel.Snapshot(); last.sleepMinutes = 300
+        var other = TodayModel.Snapshot(); other.sleepMinutes = 480
+        // On today the day shown; on another pill the last today seen.
+        #expect(AniCues.today(offset: 0, shown: other, last: last).sleepMinutes == 480)
+        #expect(AniCues.today(offset: -1, shown: other, last: last).sleepMinutes == 300)
+        #expect(AniCues.today(offset: 1, shown: other, last: nil).sleepMinutes == nil)
     }
 
     @Test func mood() {
