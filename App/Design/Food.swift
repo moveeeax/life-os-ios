@@ -3,6 +3,8 @@ import SwiftUI
 struct FoodScreen: View {
     @Environment(Shell.self) private var shell
     @State private var part = UserDefaults.standard.bool(forKey: "plan") ? 1 : 0
+    @State private var scanning = false
+    @State private var scanProblem: String?
 
     private var model: FoodModel { shell.food }
     private var day: FoodModel.Snapshot { model.day }
@@ -75,7 +77,7 @@ struct FoodScreen: View {
             .padding(.horizontal, -Space.edge)
         }
 
-        Button {} label: {
+        Button { scanning = true } label: {
             HStack(spacing: Space.m) {
                 Image(systemName: "barcode.viewfinder").font(.system(size: 22))
                 VStack(alignment: .leading, spacing: 2) {
@@ -90,6 +92,19 @@ struct FoodScreen: View {
             .background(Palette.paper, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
         }
         .buttonStyle(.plain)
+        .sheet(isPresented: $scanning) {
+            ScannerSheet { code in
+                scanning = false
+                scanProblem = nil
+                Task {
+                    let problem = await model.addScanned(code: code)
+                    withAnimation(.snappy) { scanProblem = problem }
+                }
+            }
+        }
+        if let scanProblem {
+            Text(scanProblem).font(Typo.meta).foregroundStyle(Palette.alert)
+        }
     }
 
     /// The day's kcal; with a target, of it, with what is left and a bar.

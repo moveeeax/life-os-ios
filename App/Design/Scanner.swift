@@ -1,0 +1,114 @@
+import SwiftUI
+import VisionKit
+
+/// The barcode scanner: the camera when the device has one, else a field to
+/// type the code. `found` gets the digits once.
+struct Scanner: View {
+    let found: (String) -> Void
+    @State private var code = ""
+    @FocusState private var focused: Bool
+
+    private var camera: Bool { DataScannerViewController.isSupported && DataScannerViewController.isAvailable }
+
+    init(found: @escaping (String) -> Void) {
+        self.found = found
+    }
+
+    var body: some View {
+        if camera {
+            CameraScanner(found: found)
+                .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        } else {
+            VStack(alignment: .leading, spacing: Space.l) {
+                EmptyBlock(text: "Камера недоступна. Введи код: цифры под штрихкодом на упаковке.")
+                TextField("Штрихкод", text: $code)
+                    .keyboardType(.numberPad)
+                    .font(Typo.number(20, .medium))
+                    .foregroundStyle(Palette.ink)
+                    .focused($focused)
+                    .padding(.horizontal, Space.l)
+                    .frame(minHeight: 54)
+                    .background(Palette.paper, in: RoundedRectangle(cornerRadius: Radius.button, style: .continuous))
+                    .accessibilityLabel("Штрихкод")
+                InkButton(title: "Добавить") { send() }
+                    .opacity(valid ? 1 : 0.4)
+                    .disabled(!valid)
+            }
+        }
+    }
+
+    private var valid: Bool { FoodModel.validCode(code) }
+
+    private func send() {
+        guard valid else { return }
+        found(code)
+    }
+}
+
+/// The sheet around the scanner, with the title and a way out.
+struct ScannerSheet: View {
+    let found: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.l) {
+            HStack {
+                Text("Сканер штрихкода").font(Typo.bodyStrong).foregroundStyle(Palette.ink)
+                Spacer()
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark").font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Palette.ink2)
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Закрыть")
+            }
+            Scanner(found: found)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, Space.edge)
+        .padding(.top, Space.m)
+        .background(Palette.fog.ignoresSafeArea())
+        .presentationDetents([.large])
+    }
+}
+
+private struct CameraScanner: UIViewControllerRepresentable {
+    let found: (String) -> Void
+
+    func makeUIViewController(context: Context) -> DataScannerViewController {
+        let scanner = DataScannerViewController(
+            recognizedDataTypes: [.barcode(symbologies: [.ean13, .ean8, .upce])],
+            qualityLevel: .balanced, recognizesMultipleItems: false, isHighFrameRateTrackingEnabled: false)
+        scanner.delegate = context.coordinator
+        try? scanner.startScanning()
+        return scanner
+    }
+
+    func updateUIViewController(_ controller: DataScannerViewController, context: Context) {}
+
+    func makeCoordinator() -> Coordinator { Coordinator(found: found) }
+
+    @MainActor
+    final class Coordinator: NSObject, DataScannerViewControllerDelegate {
+        let found: (String) -> Void
+        private var done = false
+
+        init(found: @escaping (String) -> Void) {
+            self.found = found
+        }
+
+        func dataScanner(_ scanner: DataScannerViewController, didAdd items: [RecognizedItem],
+                         allItems: [RecognizedItem]) {
+            guard !done else { return }
+            for case let .barcode(barcode) in items {
+                if let code = barcode.payloadStringValue, FoodModel.validCode(code) {
+                    done = true
+                    scanner.stopScanning()
+                    found(code)
+                    return
+                }
+            }
+        }
+    }
+}

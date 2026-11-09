@@ -136,6 +136,34 @@ final class FoodModel {
         write(Write("POST", "food/entries", json: json, effect: effect), effect)
     }
 
+    /// A product by its barcode: the server copies it from Open Food Facts
+    /// into the person's products (or has it already), then one serving goes
+    /// to the diary. Needs the network. Returns the problem to show, nil on
+    /// success; the example day does nothing.
+    func addScanned(code: String) async -> String? {
+        guard !demo else { return nil }
+        guard Self.validCode(code) else { return "Штрихкод — только цифры, до 20" }
+        do {
+            let body = try JSONSerialization.data(withJSONObject: ["code": code])
+            let data = try await LifeOS.shared.call("POST", "food/items/from-off", body: body)
+            link.reached()
+            add(try Wire.decode(FoodItem.self, from: data))
+            return nil
+        } catch LifeOS.Failure.api(let status, let code, _) where status == 404 && code == "off_product" {
+            return "Штрихкод не найден в Open Food Facts"
+        } catch LifeOS.Failure.transport {
+            link.lost()
+            return "Нет сети. Попробуй, когда появится"
+        } catch {
+            return "Не получилось добавить продукт"
+        }
+    }
+
+    /// A barcode as the API takes it: 1 to 20 digits.
+    nonisolated static func validCode(_ s: String) -> Bool {
+        (1...20).contains(s.utf8.count) && s.utf8.allSatisfy { (48...57).contains($0) }
+    }
+
     /// Shown at once; the write waits in the outbox. The example day takes
     /// the tap on screen only.
     private func write(_ w: Write, _ effect: Effect) {

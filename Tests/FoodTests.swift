@@ -160,4 +160,11 @@ private let fixtureItems = Data("""
         #expect(s.frequent.map(\.name) == ["Капучино", "Творог 5%", "Банан", "Курица гриль", "Гречка", "Яблоко"])
         #expect(!s.empty)
     }
+
+    @Test func barcodeValidation() {
+        #expect(FoodModel.validCode("4870001234567"))
+        #expect(!FoodModel.validCode("48-70"))
+        #expect(!FoodModel.validCode(""))
+        #expect(!FoodModel.validCode(String(repeating: "1", count: 21)))
+    }
 }
