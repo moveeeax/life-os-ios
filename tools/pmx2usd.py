@@ -1,4 +1,4 @@
-import bpy, sys, addon_utils
+import bpy, os, sys, addon_utils
 args = sys.argv[sys.argv.index('--')+1:]
 src, dst = args[:2]
 clothes = args[2] if len(args) > 2 else None
@@ -101,21 +101,35 @@ def hug_lace(cloth, body):
     print('lace hugged', moved, 'vertices of', len(targets))
 
 
+def by_index(body_pmx, cloth_pmx):
+    """Cloth bone name -> body bone name, by index: the site binds the dress to
+    the body skeleton as it is (same 628 bones in the same order), and four of
+    them are named differently (tit_L is Breast_L, buttocks_L is Buttock_L)."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import pmx
+    body_bones, cloth_bones = pmx.read(body_pmx)[2], pmx.read(cloth_pmx)[2]
+    return {c['name']: b['name'] for b, c in zip(body_bones, cloth_bones) if b['name'] != c['name']}
+
+
 if clothes:
     body_arm = arm[0]
+    rename = by_index(src, clothes)
     before = set(bpy.data.objects)
     bpy.ops.mmd_tools.import_model(filepath=clothes, scale=0.08, types={'MESH','ARMATURE'}, log_level='WARNING', rename_bones=False)
     new = [o for o in bpy.data.objects if o not in before]
     for m in [o for o in new if o.type == 'MESH']:
         drop_faces(m, lambda mat: not mat or mat.name.split('.')[0] not in KEEP)
         m.shape_key_clear()
+        for g in m.vertex_groups:
+            if g.name in rename:
+                g.name = rename[g.name]
         mw = m.matrix_world.copy()
         m.parent = body_arm; m.matrix_world = mw
         for mod in m.modifiers:
             if mod.type == 'ARMATURE': mod.object = body_arm
         missing = [g.name for g in m.vertex_groups if g.name not in body_arm.data.bones]
         print('clothes', m.name, len(m.data.vertices), 'materials', len(m.data.materials),
-              'groups without a body bone', len(missing))
+              'renamed by index', len(rename), 'groups without a body bone', missing)
     cloth_meshes = [o for o in new if o.type == 'MESH']
     for o in new:
         if o.type != 'MESH': bpy.data.objects.remove(o)
