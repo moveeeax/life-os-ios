@@ -68,13 +68,18 @@ enum Kind: String, CaseIterable, Identifiable {
 }
 
 /// The app's frame: who is shown, what the knob is, what lies over it.
-/// Launch arguments set any of it (-tab food -sheet parsed -load empty ...),
-/// so every screen and state can be opened and shot in the simulator.
+///
+/// `load` and `signedIn` come from the requests: the session is checked at
+/// start, and each screen's model says whether it has data. Launch arguments
+/// override any of it for debugging and for tools/shots.sh (-tab food -sheet
+/// parsed -load empty ...); -demo 1 shows the design's example day with no
+/// network at all.
 @MainActor
 @Observable
 final class Shell {
     var tab: Tab
-    var load: Load
+    /// The -load launch argument: the state every screen shows.
+    let forcedLoad: Load?
     var signedIn: Bool
     /// The input sheet and what it opened with.
     var sheet: SheetMode?
@@ -89,12 +94,23 @@ final class Shell {
     var aniWants: Bool
     var workout: Bool
     var hour: Int
+    /// Example data, no network (-demo 1).
+    let demo: Bool
+
+    private(set) var today: TodayModel
 
     init() {
         let d = UserDefaults.standard
+        demo = d.bool(forKey: "demo")
         tab = Tab(rawValue: d.string(forKey: "tab") ?? "") ?? .today
-        load = Load(rawValue: d.string(forKey: "load") ?? "") ?? .ready
-        signedIn = !d.bool(forKey: "signedout")
+        forcedLoad = Load(rawValue: d.string(forKey: "load") ?? "")
+        if d.object(forKey: "signedout") != nil {
+            signedIn = !d.bool(forKey: "signedout")
+        } else {
+            // Optimistic until auth/me answers: a saved login or a live
+            // session cookie brings the user in even without network.
+            signedIn = demo || Keychain.load() != nil || LifeOS.shared.hasSession
+        }
         sheet = SheetMode(rawValue: d.string(forKey: "sheet") ?? "")
         sheetKind = Kind(rawValue: d.string(forKey: "kind") ?? "") ?? .auto
         fan = d.bool(forKey: "fan")
@@ -103,6 +119,77 @@ final class Shell {
         aniWants = d.bool(forKey: "wants")
         workout = d.bool(forKey: "workout")
         hour = d.string(forKey: "hour").flatMap(Int.init) ?? Calendar.current.component(.hour, from: .now)
+        today = TodayModel(demo: demo)
+    }
+
+    /// What the screen in front shows besides its data.
+    var load: Load {
+        if let forcedLoad { return forcedLoad }
+        let offline = self.offline
+        if !workout && tab == .today {
+            if today.phase == .loading { return .loading }
+            if offline { return .offline }
+            return today.day.empty ? .empty : .ready
+        }
+        // Food, Body, Money and the workout still draw the example data;
+        // their models come in their own steps.
+        return offline ? .offline : .ready
+    }
+
+    /// The network is down (the last call failed for it).
+    var offline: Bool { !demo && Link.shared.offline }
+
+    /// Writes waiting in the outbox, for the OfflineStrip.
+    var queued: Int { demo ? 2 : Link.shared.outbox.pending.count }
+
+    // MARK: Session
+
+    /// At launch: wire the data layer, check the session, load the screens.
+    func start() async {
+        guard !demo else { return }
+        Link.shared.onSignedOut = { [weak self] in
+            withAnimation { self?.signedIn = false }
+        }
+        Link.shared.outbox.onDrained = { [weak self] in
+            Task { await self?.refresh() }
+        }
+        guard signedIn else { return }
+        do {
+            try await LifeOS.shared.check()
+            Link.shared.reached()
+        } catch LifeOS.Failure.signedOut {
+            signedIn = false
+            return
+        } catch {
+            Link.shared.lost()
+        }
+        await refresh()
+    }
+
+    /// Loads the screens again and sends what waits.
+    func refresh() async {
+        guard !demo, signedIn else { return }
+        Link.shared.outbox.flush()
+        await today.reload()
+    }
+
+    /// The OfflineStrip's "Повторить".
+    func retry() {
+        Task { await refresh() }
+    }
+
+    /// SignIn has signed in.
+    func signedInNow() async {
+        withAnimation { signedIn = true }
+        await refresh()
+    }
+
+    func signOut() {
+        withAnimation { signedIn = false }
+        guard !demo else { return }
+        Link.shared.forget()
+        today = TodayModel(demo: false)
+        Task { await LifeOS.shared.logout() }
     }
 
     /// The knob for the place the user is in.
@@ -143,16 +230,21 @@ final class Shell {
 /// Everything under one roof: the tab's screen, the bar, and what opens over.
 struct Root: View {
     @State private var shell = Shell()
+    @Environment(\.scenePhase) private var scene
 
     var body: some View {
         Group {
             if shell.signedIn {
                 main
             } else {
-                SignIn { withAnimation { shell.signedIn = true } }
+                SignIn(demo: shell.demo) { Task { await shell.signedInNow() } }
             }
         }
         .environment(shell)
+        .task { await shell.start() }
+        .onChange(of: scene) { _, now in
+            if now == .active { Task { await shell.refresh() } }
+        }
     }
 
     private var main: some View {
@@ -400,7 +492,7 @@ struct SectionsMenu: View {
             HStack {
                 Text(verbatim: "michael@tarassov.me").font(Typo.meta).foregroundStyle(Palette.ink2)
                 Spacer()
-                Button("Выйти") { shell.menu = false; shell.signedIn = false }
+                Button("Выйти") { shell.menu = false; shell.signOut() }
                     .font(Typo.meta.weight(.semibold)).foregroundStyle(Palette.ink)
             }
         }

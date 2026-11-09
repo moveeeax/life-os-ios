@@ -3,35 +3,6 @@ import SwiftUI
 /// Example data for the design: a Monday, 9 November, in Almaty. Nothing here
 /// comes from the API yet.
 enum Sample {
-    struct Next: Identifiable {
-        let id = UUID()
-        let time: String
-        let title: String
-        let kind: String
-        var ani = false
-    }
-
-    static let next: [Next] = [
-        .init(time: "15:00", title: "Созвон с клиентом", kind: "встреча", ani: true),
-        .init(time: "18:00", title: "Отправить счет", kind: "задача"),
-        .init(time: "18:30", title: "Ноги", kind: "по программе"),
-        .init(time: "21:00", title: "Чтение, 20 минут", kind: "привычка"),
-    ]
-
-    struct Habit: Identifiable {
-        let id = UUID()
-        let title: String
-        let done: Bool
-        var count: String?
-    }
-
-    static let habits: [Habit] = [
-        .init(title: "Вода", done: false, count: "5/8"),
-        .init(title: "Растяжка", done: true),
-        .init(title: "Чтение", done: false),
-        .init(title: "Без сахара", done: true),
-    ]
-
     struct Meal: Identifiable {
         let id = UUID()
         let title: String

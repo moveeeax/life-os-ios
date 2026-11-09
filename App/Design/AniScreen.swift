@@ -116,14 +116,22 @@ struct AniScreen: View {
     }
 }
 
-/// No session: email and password, as on the site. The login is kept in the
-/// keychain so the session comes back by itself.
+/// No session: email and password, as on the site, through POST auth/login
+/// (`LifeOS.login`). The login is kept in the keychain so the session comes
+/// back by itself. With -demo nothing is sent; -loginfailed 1 shows a refusal.
 struct SignIn: View {
+    var demo = false
     var done: () -> Void
     @State private var email = ""
     @State private var password = ""
     @State private var busy = false
-    private let failed = UserDefaults.standard.bool(forKey: "loginfailed")
+    /// Why the last try did not sign in; nil before one.
+    @State private var problem: String? =
+        UserDefaults.standard.bool(forKey: "loginfailed") ? SignIn.wrong : nil
+
+    private static let wrong = "Неверный email или пароль"
+    /// The pair was refused: the password field is outlined.
+    private var failed: Bool { problem == Self.wrong }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
@@ -146,17 +154,52 @@ struct SignIn: View {
                     .overlay(RoundedRectangle(cornerRadius: Radius.field, style: .continuous)
                         .strokeBorder(failed ? Palette.alert : .clear, lineWidth: 1.5))
             }
-            if failed {
-                Text("Неверный email или пароль").font(Typo.meta).foregroundStyle(Palette.alert)
+            if let problem {
+                Text(problem).font(Typo.meta).foregroundStyle(Palette.alert)
             }
-            InkButton(title: "Войти", busy: busy) {
-                busy = true
-                Task { try? await Task.sleep(for: .seconds(0.8)); busy = false; done() }
-            }
+            InkButton(title: "Войти", busy: busy) { Task { await signIn() } }
             Spacer()
             Spacer()
         }
         .padding(.horizontal, Space.edge)
         .background(Palette.fog.ignoresSafeArea())
+    }
+
+    private func signIn() async {
+        guard !busy else { return }
+        if demo {
+            busy = true
+            try? await Task.sleep(for: .seconds(0.8))
+            busy = false
+            done()
+            return
+        }
+        let email = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !email.isEmpty, !password.isEmpty else {
+            withAnimation(.snappy) { problem = "Нужны email и пароль" }
+            return
+        }
+        busy = true
+        defer { busy = false }
+        do {
+            try await LifeOS.shared.login(email: email, password: password)
+            problem = nil
+            done()
+        } catch {
+            withAnimation(.snappy) { problem = Self.refusal(error) }
+        }
+    }
+
+    /// Why POST auth/login did not sign in: 401 is a wrong pair (LifeOS
+    /// answers it as signedOut), 429 too many tries.
+    private static func refusal(_ error: Error) -> String {
+        switch error {
+        case LifeOS.Failure.signedOut: return wrong
+        case let LifeOS.Failure.api(status, _, _):
+            if status == 429 { return "Слишком много попыток. Подожди минуту" }
+            if status == 400 || status == 401 || status == 403 { return wrong }
+            return "Сайт не ответил. Попробуй еще раз"
+        default: return "Нет сети. Попробуй еще раз"
+        }
     }
 }

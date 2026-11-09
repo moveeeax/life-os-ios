@@ -416,7 +416,7 @@ struct OfflineStrip: View {
     var body: some View {
         HStack(spacing: Space.s) {
             Image(systemName: "wifi.slash").font(.system(size: 13, weight: .semibold))
-            Text(queued > 0 ? "Нет сети · \(queued) записи ждут" : "Нет сети · показано прежнее")
+            Text(queued > 0 ? "Нет сети · \(Self.waiting(queued))" : "Нет сети · показано прежнее")
                 .font(Typo.meta)
             Spacer()
             Button("Повторить", action: onRetry).font(Typo.meta.weight(.semibold))
@@ -425,5 +425,13 @@ struct OfflineStrip: View {
         .padding(.horizontal, 14).frame(height: 40)
         .background(Palette.paper, in: Capsule())
         .overlay(Capsule().strokeBorder(Palette.line))
+    }
+
+    /// "1 запись ждет", "2 записи ждут", "5 записей ждут".
+    static func waiting(_ n: Int) -> String {
+        let tens = n % 100, ones = n % 10
+        if ones == 1 && tens != 11 { return "\(n) запись ждет" }
+        if (2...4).contains(ones) && !(12...14).contains(tens) { return "\(n) записи ждут" }
+        return "\(n) записей ждут"
     }
 }

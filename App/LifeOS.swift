@@ -42,10 +42,21 @@ final class LifeOS {
         }
     }
 
+    /// The site's session cookies are here (they may still have run out).
+    var hasSession: Bool {
+        !(HTTPCookieStorage.shared.cookies(for: base) ?? []).isEmpty
+    }
+
     /// True when a call can be made: the session is alive, or comes back by
     /// refresh or by the saved login.
     func ready() async -> Bool {
         (try? await raw("GET", "auth/me")) != nil
+    }
+
+    /// Like `ready`, but tells a missing session (`signedOut`) from a
+    /// network that is down (`transport`).
+    func check() async throws {
+        _ = try await raw("GET", "auth/me")
     }
 
     // MARK: Calls
@@ -54,6 +65,12 @@ final class LifeOS {
     func data<T: Decodable>(_ method: String, _ path: String, json: [String: Any]? = nil) async throws -> T {
         let (body, _) = try await raw(method, path, json: json)
         return try JSONDecoder().decode(Envelope<T>.self, from: body).data
+    }
+
+    /// A call with query parameters and a body already encoded; the answer's
+    /// bytes as they came (empty for 204).
+    func call(_ method: String, _ path: String, query: [String: String] = [:], body: Data? = nil) async throws -> Data {
+        try await raw(method, path, query: query, body: body).0
     }
 
     /// A call's raw answer and its content type.
@@ -65,10 +82,16 @@ final class LifeOS {
     /// saved login) and the call made once more.
     private func raw(_ method: String, _ path: String, json: [String: Any]? = nil,
                      retry: Bool = true) async throws -> (Data, String?) {
-        let (data, response) = try await send(method, path, json: json)
+        let body = try json.map { try JSONSerialization.data(withJSONObject: $0) }
+        return try await raw(method, path, query: [:], body: body, retry: retry)
+    }
+
+    private func raw(_ method: String, _ path: String, query: [String: String], body: Data?,
+                     retry: Bool = true) async throws -> (Data, String?) {
+        let (data, response) = try await send(method, path, query: query, body: body)
         if response.statusCode == 401 && retry {
             try await renew()
-            return try await raw(method, path, json: json, retry: false)
+            return try await raw(method, path, query: query, body: body, retry: false)
         }
         guard (200..<300).contains(response.statusCode) else {
             struct Body: Decodable { let error: String?; let message: String? }
@@ -82,6 +105,9 @@ final class LifeOS {
 
     private func renew() async throws {
         let (_, refreshed) = try await send("POST", "auth/refresh", json: [:])
+        if refreshed.statusCode >= 500 || refreshed.statusCode == 429 {
+            throw Failure.api(status: refreshed.statusCode, code: "http_\(refreshed.statusCode)", message: "")
+        }
         if refreshed.statusCode == 200 { return }
         guard let login = Keychain.load() else { throw Failure.signedOut }
         let (_, signed) = try await send("POST", "auth/login",
@@ -90,10 +116,19 @@ final class LifeOS {
     }
 
     private func send(_ method: String, _ path: String, json: [String: Any]?) async throws -> (Data, HTTPURLResponse) {
-        var request = URLRequest(url: base.appending(path: path))
+        try await send(method, path, query: [:], body: json.map { try JSONSerialization.data(withJSONObject: $0) })
+    }
+
+    private func send(_ method: String, _ path: String, query: [String: String],
+                      body: Data?) async throws -> (Data, HTTPURLResponse) {
+        var url = base.appending(path: path)
+        if !query.isEmpty {
+            url.append(queryItems: query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) })
+        }
+        var request = URLRequest(url: url)
         request.httpMethod = method
-        if let json {
-            request.httpBody = try JSONSerialization.data(withJSONObject: json)
+        if let body {
+            request.httpBody = body
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
         if method != "GET", let token = HTTPCookieStorage.shared.cookies(for: base)?

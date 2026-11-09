@@ -1,7 +1,8 @@
 #!/bin/zsh
 # Screens and states of design v3, shot in the booted simulator:
 #   tools/shots.sh [light|dark] [name ...]
-# Each shot is the app launched with its launch arguments (Shell in
+# Each shot is the app launched with -demo 1 (the example day, no network)
+# and its launch arguments (Shell in
 # App/Design/Shell.swift reads them), saved to docs/design/shots/.
 set -e
 cd "${0:A:h}/.."
@@ -38,7 +39,7 @@ shots=(
 names=(${@:-${(k)shots}})
 for name in $names; do
   xcrun simctl terminate booted me.tarassov.lifeos 2>/dev/null || true
-  xcrun simctl launch booted me.tarassov.lifeos ${=shots[$name]} >/dev/null
+  xcrun simctl launch booted me.tarassov.lifeos -demo 1 ${=shots[$name]} >/dev/null
   sleep ${WAIT:-2.5}
   xcrun simctl io booted screenshot --type=png $out/$name-$mode.png 2>/dev/null
   echo $out/$name-$mode.png
