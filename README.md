@@ -121,10 +121,13 @@ turn goes on.
 `App/Design` is design v3 in SwiftUI: the tokens and shared parts, the shell
 with the tab capsule and the knob, and the screens (Today, Food, Body and
 Money, the workout, the input sheet, Ani). `App/Data` feeds them from the Life
-OS API. Each screen has a model (`TodayModel`, `FoodModel`, `MoneyModel`,
-`BodyModel`, `WorkoutModel`, `SheetModel` with `Parse`) with a `phase`, a
-`reload()` and a snapshot built by static functions from the API's answers;
-`AniCues` turns the loaded snapshots into what Ani has to say. `Link` reads
+OS API. `TodayModel`, `FoodModel`, `MoneyModel` and `BodyModel` each have a
+`phase`, a `reload()` and a `Snapshot` built by static functions from the
+API's answers. `WorkoutModel` has a `phase` and a `reload()` too, with its
+rows built from the session by a static function instead of a snapshot.
+`SheetModel` (with `Parse` and `SheetSave`) is the input sheet: a `mode`, the
+proposed `rows`, a `problem` and what was `saved`. `AniCues` turns the loaded
+snapshots into what Ani has to say. `Link` reads
 with the last answer kept on disk for when the network is gone, and its
 `Outbox` sends writes in the background, in order, kept across launches;
 each write carries an `Effect` the model lays over the next answer so a
