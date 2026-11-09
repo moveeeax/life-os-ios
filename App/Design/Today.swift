@@ -16,6 +16,9 @@ struct Page<Content: View>: View {
                 if shell.load == .offline || (shell.load == .loading && shell.offline) {
                     OfflineStrip(queued: shell.queued) { shell.retry() }
                 }
+                if let reason = shell.refused {
+                    RefusedStrip(reason: reason) { withAnimation(.snappy) { shell.dismissRefused() } }
+                }
                 content
             }
             .padding(.horizontal, Space.edge)

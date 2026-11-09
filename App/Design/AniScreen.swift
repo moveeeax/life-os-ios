@@ -339,7 +339,8 @@ private struct Thinking: View {
 /// back by itself. With -demo nothing is sent; -loginfailed 1 shows a refusal.
 struct SignIn: View {
     var demo = false
-    var done: () -> Void
+    /// Signed in, with the email given (nil on the example day).
+    var done: (String?) -> Void
     @State private var email = ""
     @State private var password = ""
     @State private var busy = false
@@ -389,7 +390,7 @@ struct SignIn: View {
             busy = true
             try? await Task.sleep(for: .seconds(0.8))
             busy = false
-            done()
+            done(nil)
             return
         }
         let email = email.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -402,7 +403,7 @@ struct SignIn: View {
         do {
             try await LifeOS.shared.login(email: email, password: password)
             problem = nil
-            done()
+            done(email)
         } catch {
             withAnimation(.snappy) { problem = Self.refusal(error) }
         }

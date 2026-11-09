@@ -114,8 +114,11 @@ final class Shell {
     private(set) var body: BodyModel
     private(set) var money: MoneyModel
     private(set) var training: WorkoutModel
+    /// The data layer: `Link.shared` in the app, a test's own in tests.
+    let link: Link
 
-    init() {
+    init(link: Link = .shared) {
+        self.link = link
         let d = UserDefaults.standard
         demo = d.bool(forKey: "demo")
         tab = Tab(rawValue: d.string(forKey: "tab") ?? "") ?? .today
@@ -177,39 +180,50 @@ final class Shell {
     }
 
     /// The network is down (the last call failed for it).
-    var offline: Bool { !demo && Link.shared.offline }
+    var offline: Bool { !demo && link.offline }
 
     /// Writes waiting in the outbox, for the OfflineStrip.
-    var queued: Int { demo ? 2 : Link.shared.outbox.pending.count }
+    var queued: Int { demo ? 2 : link.outbox.pending.count }
+
+    /// Why the server refused the last write, for the line under the header.
+    var refused: String? { demo ? nil : link.outbox.refused }
+
+    /// The tap on that line.
+    func dismissRefused() { link.outbox.dismissRefused() }
 
     // MARK: Session
 
     /// At launch: wire the data layer, check the session, load the screens.
     func start() async {
         guard !demo else { return }
-        Link.shared.onSignedOut = { [weak self] in
-            withAnimation { self?.signedIn = false }
+        // A lost session may come back as the same person: the queue waits
+        // for the sign-in, which drops it if someone else signs in.
+        link.onSignedOut = { [weak self] in
+            self?.reset(forgetData: false)
         }
-        Link.shared.outbox.onDrained = { [weak self] in
+        link.outbox.onDrained = { [weak self] in
             Task { await self?.refresh() }
         }
         guard signedIn else { return }
         do {
             try await LifeOS.shared.check()
-            Link.shared.reached()
+            link.reached()
         } catch LifeOS.Failure.signedOut {
-            signedIn = false
+            reset(forgetData: false)
             return
         } catch {
-            Link.shared.lost()
+            link.lost()
         }
+        // Installed before the owner was kept: the session's user owns
+        // what is on disk.
+        if link.owner == nil, let me = try? await LifeOS.shared.me() { link.owner = Link.normalized(me.user.email) }
         await refresh()
     }
 
     /// Loads the screens again and sends what waits.
     func refresh() async {
         guard !demo, signedIn else { return }
-        Link.shared.outbox.flush()
+        link.outbox.flush()
         async let a: Void = self.today.reload()
         async let b: Void = self.food.reload()
         async let c: Void = self.body.reload()
@@ -258,16 +272,34 @@ final class Shell {
         Task { await refresh() }
     }
 
-    /// SignIn has signed in.
-    func signedInNow() async {
+    /// SignIn has signed in as `email` (nil on the example day): another
+    /// person's cache and queue are dropped before anything is sent (in the
+    /// same step as the login's answer, so no drain runs in between).
+    func signedInNow(email: String?) {
+        if !demo, let email { link.adopt(email) }
         withAnimation { signedIn = true }
-        await refresh()
+        Task { await refresh() }
     }
 
+    /// "Выйти": everything of this person goes, on screen and on disk.
     func signOut() {
+        guard !demo else {
+            withAnimation { signedIn = false }
+            return
+        }
+        reset(forgetData: true)
+        Task { await LifeOS.shared.logout() }
+    }
+
+    /// Back to SignIn with nothing of the last session on screen: the
+    /// models, her talk and cues, the sheet and what it parsed, her screen,
+    /// the menu and the workout. `forgetData` also drops the cache and the
+    /// queued writes (signing out); a lost session keeps them for the same
+    /// person (`Link.adopt` drops them for another).
+    func reset(forgetData: Bool) {
         withAnimation { signedIn = false }
         guard !demo else { return }
-        Link.shared.forget()
+        if forgetData { link.forget() }
         today = TodayModel(demo: false)
         food = FoodModel(demo: false)
         body = BodyModel(demo: false)
@@ -277,7 +309,14 @@ final class Shell {
         lastToday = nil
         chat.voice.stop()
         chat = Chat()
-        Task { await LifeOS.shared.logout() }
+        sheet = nil
+        input = nil
+        sheetKind = .auto
+        fan = false
+        menu = false
+        ani = false
+        afterAni = nil
+        workout = false
     }
 
     // MARK: Ani
@@ -298,7 +337,6 @@ final class Shell {
         AniMood.from(sleepMinutes: today.offset == 0 ? today.day.sleepMinutes : body.week.sleepMinutes)
     }
 
-    /// The swipe on the knob: the first cue is gone until tomorrow.
     /// The swipe on the knob: the cue of the tab in front (else the first)
     /// is gone until tomorrow; on the example day only from the list.
     func dismissCue() {
@@ -375,7 +413,7 @@ struct Root: View {
             if shell.signedIn {
                 main
             } else {
-                SignIn(demo: shell.demo) { Task { await shell.signedInNow() } }
+                SignIn(demo: shell.demo) { shell.signedInNow(email: $0) }
             }
         }
         .environment(shell)

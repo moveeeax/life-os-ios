@@ -12,20 +12,39 @@ import Observation
 @MainActor
 @Observable
 final class Link {
+    /// One call to the API: method, path, query, body, extra headers; the
+    /// answer's bytes. `LifeOS.shared.call` in the app, a fake in tests.
+    typealias Call = @MainActor (String, String, [String: String], Data?, [String: String]) async throws -> Data
+
     static let shared = Link()
 
     /// The last call failed for the network (or the server is not answering).
     private(set) var offline = false
-    let outbox = Outbox()
+    let outbox: Outbox
+    /// Bumped by `forget()`: an answer or a send that began before it
+    /// belongs to the data forgotten and is not kept.
+    private(set) var generation = 0
 
     /// The session is gone and the saved login does not bring it back.
     @ObservationIgnored var onSignedOut: () -> Void = {}
 
-    private let cache = Cache()
+    let call: Call
+    private let cache: Cache
+    private let defaults: UserDefaults
     private let path = NWPathMonitor()
 
-    private init() {
+    /// The app's link: the API through `LifeOS.shared`, the cache in
+    /// Caches, the outbox in Application Support. Tests pass their own.
+    init(call: @escaping Call = { try await LifeOS.shared.call($0, $1, query: $2, body: $3, headers: $4) },
+         cache: URL = URL.cachesDirectory.appending(path: "api", directoryHint: .isDirectory),
+         outbox file: URL = URL.applicationSupportDirectory.appending(path: "outbox.json"),
+         defaults: UserDefaults = .standard, watch: Bool = true) {
+        self.call = call
+        self.cache = Cache(dir: cache)
+        self.defaults = defaults
+        outbox = Outbox(file: file)
         outbox.link = self
+        guard watch else { return }
         path.pathUpdateHandler = { [weak self] p in
             guard p.status == .satisfied else { return }
             Task { @MainActor in self?.outbox.flush() }
@@ -38,10 +57,13 @@ final class Link {
     /// the error is thrown.
     func get<T: Decodable & Sendable>(_ path: String, _ query: [String: String] = [:]) async throws -> T {
         let key = path + "?" + query.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: "&")
+        let started = generation
         do {
-            let body = try await LifeOS.shared.call("GET", path, query: query)
+            let body = try await call("GET", path, query, nil, [:])
             let value = try Wire.decode(T.self, from: body)
-            cache.put(body, for: key)
+            // Forgotten while it was on the way: the answer is the old
+            // account's and stays off the disk.
+            if started == generation { cache.put(body, for: key) }
             reached()
             return value
         } catch let failure as LifeOS.Failure {
@@ -71,16 +93,44 @@ final class Link {
         outbox.flush()
     }
 
+    /// Drops the cache, the outbox and whose they were.
     func forget() {
+        generation += 1
         cache.clear()
         outbox.clear()
         offline = false
+        owner = nil
+    }
+
+    // MARK: Whose data
+
+    /// The email of the person whose cache and outbox are on disk; nil when
+    /// nobody's (or not known, as before this was kept).
+    var owner: String? {
+        get { defaults.string(forKey: "data-owner") }
+        set { defaults.set(newValue, forKey: "data-owner") }
+    }
+
+    /// Someone has signed in: another person's cache and queued writes (or
+    /// ones whose owner is not known) are dropped before anything is sent.
+    func adopt(_ email: String) {
+        let who = Self.normalized(email)
+        if Self.mustForget(owner: owner, signingIn: who) { forget() }
+        owner = who
+    }
+
+    nonisolated static func mustForget(owner: String?, signingIn email: String) -> Bool {
+        owner.map(normalized) != normalized(email)
+    }
+
+    nonisolated static func normalized(_ email: String) -> String {
+        email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 }
 
 /// Raw answers by path and query, in Caches.
 private struct Cache {
-    private let dir = URL.cachesDirectory.appending(path: "api", directoryHint: .isDirectory)
+    let dir: URL
 
     func get(_ key: String) -> Data? { try? Data(contentsOf: file(key)) }
 
@@ -140,29 +190,35 @@ enum Effect: Codable, Equatable, Sendable {
 /// sent in order in the background, kept on disk until the server takes
 /// them. Without network they wait and are sent again when the network comes
 /// back, on "Повторить" and every so often; a write the server refuses (4xx)
-/// is dropped, and the screens reload to show what the server has.
+/// is dropped, its reason kept in `refused` for the screen in front, and the
+/// screens reload to show what the server has.
 ///
-/// A write is sent at least once: the same write can reach the server twice
-/// when the answer to the first try is lost. Writes by id (PUT) are safe;
-/// adds (POST .../add) are not, so keep them small.
+/// Each write carries `Idempotency-Key: <its id>`, the same on every try, so
+/// a server that keeps the keys answers a repeat once (life-os-cpp
+/// src/security/Idempotency.hpp). Without that the same write can reach the
+/// server twice when the answer to the first try is lost: writes by id (PUT)
+/// are safe; adds (POST .../add) are not, so keep them small.
 @MainActor
 @Observable
 final class Outbox {
     private(set) var pending: [Write] = []
-    /// What the last refused write was, for a screen that wants to say it.
+    /// Why the last write the server refused was not taken; cleared by the
+    /// next write it takes, or by a tap on the line that says it.
     private(set) var refused: String?
+    /// A drain is running.
+    private(set) var sending = false
 
     /// Called on the main actor when the queue has been sent (or a write
     /// refused): the screens reload.
     @ObservationIgnored var onDrained: () -> Void = {}
     @ObservationIgnored weak var link: Link?
 
-    private var sending = false
     private var again: Task<Void, Never>?
     private var delay: Duration = .seconds(5)
-    private let file = URL.applicationSupportDirectory.appending(path: "outbox.json")
+    private let file: URL
 
-    init() {
+    init(file: URL) {
+        self.file = file
         if let data = try? Data(contentsOf: file),
            let saved = try? JSONDecoder().decode([Write].self, from: data) {
             pending = saved
@@ -176,40 +232,62 @@ final class Outbox {
         flush()
     }
 
+    /// What the queued writes change on screen. The write being sent stays
+    /// in until the server has taken it: dropped earlier, a reload that comes
+    /// back before the server has it would show the screen without it.
     var effects: [Effect] { pending.compactMap(\.effect) }
 
     func flush() {
-        guard !sending, !pending.isEmpty else { return }
+        guard !sending, !pending.isEmpty, link != nil else { return }
         again?.cancel()
         sending = true
         Task { await drain() }
     }
 
     func clear() {
+        again?.cancel()
         pending = []
+        refused = nil
         save()
+    }
+
+    /// The tap on the line that says a write was refused.
+    func dismissRefused() { refused = nil }
+
+    /// Idempotency-Key with the write's id: one key for all its tries.
+    nonisolated static func headers(_ write: Write) -> [String: String] {
+        ["Idempotency-Key": write.id.uuidString]
     }
 
     private func drain() async {
         defer { sending = false }
+        guard let link else { return }
+        let started = link.generation
         var changed = false
         while let write = pending.first {
             do {
-                _ = try await LifeOS.shared.call(write.method, write.path, query: write.query, body: write.body)
+                _ = try await link.call(write.method, write.path, write.query, write.body, Self.headers(write))
+                // Forgotten while it was on the way: the queue is someone
+                // else's now and is not touched.
+                guard started == link.generation else { return }
                 pending.removeFirst()
                 save()
                 changed = true
+                refused = nil
                 delay = .seconds(5)
-                link?.reached()
+                link.reached()
             } catch let failure as LifeOS.Failure {
+                guard started == link.generation else { return }
                 switch failure {
-                case .transport, .api(500..., _, _), .api(429, _, _):
-                    link?.lost()
+                case .transport, .api(500..., _, _), .api(429, _, _),
+                     // The same key is being handled by another try.
+                     .api(409, "idempotency_key_in_progress", _):
+                    link.lost()
                     retryLater()
                     if changed { onDrained() }
                     return
                 case .signedOut:
-                    link?.onSignedOut()
+                    link.onSignedOut()
                     return
                 case let .api(_, code, message):
                     refused = message.isEmpty ? code : message
@@ -218,6 +296,7 @@ final class Outbox {
                     changed = true
                 }
             } catch {
+                guard started == link.generation else { return }
                 pending.removeFirst()
                 save()
                 changed = true

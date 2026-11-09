@@ -460,3 +460,27 @@ struct OfflineStrip: View {
         Words.plural(n, "запись ждет", "записи ждут", "записей ждут")
     }
 }
+
+/// The server refused a write: one line in the OfflineStrip's place, in the
+/// alert tint, until the next write goes through or it is tapped away.
+struct RefusedStrip: View {
+    let reason: String
+    var onDismiss: () -> Void = {}
+    var body: some View {
+        Button(action: onDismiss) {
+            HStack(spacing: Space.s) {
+                Image(systemName: "exclamationmark.circle").font(.system(size: 13, weight: .semibold))
+                Text("Не записалось: " + reason).font(Typo.meta).lineLimit(2)
+                Spacer()
+                Image(systemName: "xmark").font(.system(size: 11, weight: .semibold))
+            }
+            .foregroundStyle(Palette.alert)
+            .padding(.horizontal, 14).frame(minHeight: 40)
+            .background(Palette.paper, in: Capsule())
+            .overlay(Capsule().strokeBorder(Palette.alert.opacity(0.5)))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Скрыть")
+    }
+}

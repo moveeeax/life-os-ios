@@ -72,10 +72,12 @@ final class LifeOS {
         return try JSONDecoder().decode(Envelope<T>.self, from: body).data
     }
 
-    /// A call with query parameters and a body already encoded; the answer's
-    /// bytes as they came (empty for 204).
-    func call(_ method: String, _ path: String, query: [String: String] = [:], body: Data? = nil) async throws -> Data {
-        try await raw(method, path, query: query, body: body).0
+    /// A call with query parameters, a body already encoded and extra
+    /// headers (the outbox's Idempotency-Key); the answer's bytes as they
+    /// came (empty for 204).
+    func call(_ method: String, _ path: String, query: [String: String] = [:], body: Data? = nil,
+              headers: [String: String] = [:]) async throws -> Data {
+        try await raw(method, path, query: query, body: body, headers: headers).0
     }
 
     /// A call's raw answer and its content type.
@@ -92,11 +94,11 @@ final class LifeOS {
     }
 
     private func raw(_ method: String, _ path: String, query: [String: String], body: Data?,
-                     retry: Bool = true) async throws -> (Data, String?) {
-        let (data, response) = try await send(method, path, query: query, body: body)
+                     headers: [String: String] = [:], retry: Bool = true) async throws -> (Data, String?) {
+        let (data, response) = try await send(method, path, query: query, body: body, headers: headers)
         if response.statusCode == 401 && retry {
             try await renew()
-            return try await raw(method, path, query: query, body: body, retry: false)
+            return try await raw(method, path, query: query, body: body, headers: headers, retry: false)
         }
         guard (200..<300).contains(response.statusCode) else {
             struct Body: Decodable { let error: String?; let message: String? }
@@ -125,13 +127,14 @@ final class LifeOS {
     }
 
     private func send(_ method: String, _ path: String, query: [String: String],
-                      body: Data?) async throws -> (Data, HTTPURLResponse) {
+                      body: Data?, headers: [String: String] = [:]) async throws -> (Data, HTTPURLResponse) {
         var url = base.appending(path: path)
         if !query.isEmpty {
             url.append(queryItems: query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) })
         }
         var request = URLRequest(url: url)
         request.httpMethod = method
+        for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
         if let body {
             request.httpBody = body
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")

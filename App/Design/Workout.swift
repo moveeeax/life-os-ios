@@ -44,6 +44,10 @@ struct WorkoutScreen: View {
                     }
                 }
 
+                if let reason = shell.refused {
+                    RefusedStrip(reason: reason) { withAnimation(.snappy) { shell.dismissRefused() } }
+                }
+
                 if let r = model.readiness { readiness(r) }
 
                 if model.restLeft > 0 { restBar }
