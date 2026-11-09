@@ -33,6 +33,10 @@ final class WorkoutModel {
         var sets: [SetRow]
         /// Seconds of rest after a set.
         var rest: Int = 120
+        /// Neither a target nor a previous session: always one more set to
+        /// offer, so it does not hold the place of the exercise at hand once
+        /// a set is done.
+        var open = false
 
         /// The first set not done yet.
         var next: SetRow? { sets.first { !$0.done } }
@@ -56,6 +60,8 @@ final class WorkoutModel {
     /// session has them, even after the outbox has sent them.
     private var logged: [Effect] = []
     private var ticker: Task<Void, Never>?
+    /// The exercise tapped last.
+    private var chosen: Row.ID?
 
     init(demo: Bool) {
         self.demo = demo
@@ -75,8 +81,23 @@ final class WorkoutModel {
         return Self.rows(session, effects: logged + Link.shared.outbox.effects)
     }
 
-    /// The exercise at hand: the first with a set to come.
-    var current: Row.ID? { exercises.first { $0.next != nil }?.id }
+    /// A session (or the design's) is on screen, with exercises or not.
+    var running: Bool { demoRows != nil || session != nil }
+
+    /// The exercise at hand (see `current(_:chosen:)`).
+    var current: Row.ID? { Self.current(exercises, chosen: chosen) }
+
+    /// A tap on an exercise's card makes it the one at hand.
+    func choose(_ exercise: Row.ID) { chosen = exercise }
+
+    /// The exercise tapped last while it has a set to come; else the first
+    /// with a set to come, passing an open exercise that has a set done;
+    /// else the first open one.
+    nonisolated static func current(_ rows: [Row], chosen: Row.ID?) -> Row.ID? {
+        if let chosen, rows.first(where: { $0.id == chosen })?.next != nil { return chosen }
+        let started = { (r: Row) in r.open && r.sets.contains(where: \.done) }
+        return (rows.first { $0.next != nil && !started($0) } ?? rows.first { $0.next != nil })?.id
+    }
 
     /// "Ноги", "18:34 · 23 мин".
     func header(at now: Date = .now) -> (name: String, note: String) {
@@ -145,8 +166,7 @@ final class WorkoutModel {
 
     /// Finishes the session now. Needs the network.
     func finish() async throws {
-        stopRest()
-        guard !demo else { return }
+        guard !demo else { stopRest(); return }
         guard let session else { return }
         Link.shared.outbox.flush()
         let body = try JSONSerialization.data(withJSONObject: ["finish": true])
@@ -230,15 +250,31 @@ final class WorkoutModel {
     private func show(_ s: WorkoutSession) {
         if session?.id != s.id {
             logged = []
+            chosen = nil
             stopRest()
+        } else {
+            logged = Self.pruned(logged, pending: Link.shared.outbox.effects)
         }
         session = s
         problem = nil
     }
 
+    /// The sets logged here that still wait in the outbox. The rest were
+    /// either taken (the server's session has them now) or refused (4xx,
+    /// dropped by the outbox), and neither should be drawn from here again.
+    nonisolated static func pruned(_ logged: [Effect], pending: [Effect]) -> [Effect] {
+        let waiting = Set(pending.compactMap { e -> String? in
+            if case let .set(_, id, _, _, _) = e { return id } else { return nil }
+        })
+        return logged.filter { e in
+            if case let .set(_, id, _, _, _) = e { return waiting.contains(id) } else { return false }
+        }
+    }
+
     private func clear() {
         session = nil
         logged = []
+        chosen = nil
         stopRest()
     }
 
@@ -295,7 +331,7 @@ final class WorkoutModel {
                 sets.append(SetRow(id: "\(e.id)#\(top)", position: top, weightKg: kg, reps: reps, done: false))
             }
             return Row(id: e.id, title: e.exerciseName, last: last(e.previousSets), sets: sets,
-                       rest: e.restSeconds ?? 120)
+                       rest: e.restSeconds ?? 120, open: planned == 0)
         }
     }
 

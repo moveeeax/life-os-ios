@@ -156,7 +156,7 @@ final class Shell {
         }
         if training.phase == .loading { return .loading }
         if offline { return .offline }
-        return training.exercises.isEmpty ? .empty : .ready
+        return training.running ? .ready : .empty
     }
 
     /// The network is down (the last call failed for it).

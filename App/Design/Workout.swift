@@ -33,7 +33,7 @@ struct WorkoutScreen: View {
                         }
                     }
                     Spacer()
-                    if !model.exercises.isEmpty {
+                    if model.running {
                         Button(action: finish) {
                             Text("Закончить").font(Typo.meta.weight(.semibold)).foregroundStyle(Palette.ink)
                                 .padding(.horizontal, 14).frame(height: 40)
@@ -48,7 +48,9 @@ struct WorkoutScreen: View {
 
                 if model.restLeft > 0 { restBar }
 
-                if model.exercises.isEmpty {
+                if model.running && model.exercises.isEmpty {
+                    EmptyBlock(text: "В тренировке пока нет упражнений. Добавь их на сайте или закончи.")
+                } else if !model.running {
                     if model.phase == .loading {
                         VStack(alignment: .leading, spacing: Space.m) {
                             Placeholder(width: 180, height: 18)
@@ -191,6 +193,8 @@ struct WorkoutScreen: View {
         .padding(.horizontal, Space.l)
         .padding(.bottom, Space.xs)
         .background(Palette.paper, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .onTapGesture { withAnimation(.snappy) { model.choose(e.id) } }
         .opacity(current || next == nil ? 1 : 0.75)
     }
 
@@ -219,11 +223,11 @@ struct WorkoutScreen: View {
     private func stepper(_ value: String, minus: @escaping () -> Void, plus: @escaping () -> Void) -> some View {
         HStack(spacing: 0) {
             Button(action: minus) {
-                Image(systemName: "minus").frame(width: 36, height: 44).contentShape(Rectangle())
+                Image(systemName: "minus").frame(width: 44, height: 44).contentShape(Rectangle())
             }
             Text(value).font(Typo.row).monospacedDigit().lineLimit(1).fixedSize()
             Button(action: plus) {
-                Image(systemName: "plus").frame(width: 36, height: 44).contentShape(Rectangle())
+                Image(systemName: "plus").frame(width: 44, height: 44).contentShape(Rectangle())
             }
         }
         .buttonStyle(.plain)
