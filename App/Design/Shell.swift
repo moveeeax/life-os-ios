@@ -92,8 +92,11 @@ final class Shell {
     var menu: Bool
     /// Ani on the whole screen.
     var ani: Bool
-    /// Ani has something to say: she takes the knob until swiped away.
-    var aniWants: Bool
+    /// The -wants launch argument: the knob is Ani's (1) or not (0)
+    /// whatever the cues say.
+    let forcedWants: Bool?
+    /// What Ani has to say now (AniCues), without the ones swiped away today.
+    private(set) var cues: [Cue] = []
     var workout: Bool
     var hour: Int
     /// Example data, no network (-demo 1).
@@ -122,7 +125,7 @@ final class Shell {
         fan = d.bool(forKey: "fan")
         menu = d.bool(forKey: "menu")
         ani = d.bool(forKey: "ani")
-        aniWants = d.bool(forKey: "wants")
+        forcedWants = d.object(forKey: "wants") != nil ? d.bool(forKey: "wants") : nil
         workout = d.bool(forKey: "workout")
         hour = d.string(forKey: "hour").flatMap(Int.init) ?? Calendar.current.component(.hour, from: .now)
         today = TodayModel(demo: demo)
@@ -130,6 +133,7 @@ final class Shell {
         body = BodyModel(demo: demo)
         money = MoneyModel(demo: demo)
         training = WorkoutModel(demo: demo)
+        if demo { cues = AniCues.demo(wants: forcedWants == true) }
         if let sheet {
             input = demo ? SheetModel.demo(sheet, kind: sheetKind, shell: self)
                          : SheetModel(kind: sheetKind, mode: .empty, shell: self)
@@ -205,6 +209,7 @@ final class Shell {
         async let d: Void = self.money.reload()
         async let e: Void = self.reloadTraining()
         _ = await (a, b, c, d, e)
+        updateCues()
     }
 
     /// The session on screen again; opened with -workout 1, the one running.
@@ -238,6 +243,7 @@ final class Shell {
         try await training.finish()
         withAnimation(.snappy) { workout = false }
         await body.reload()
+        updateCues()
     }
 
     /// The OfflineStrip's "Повторить".
@@ -260,8 +266,49 @@ final class Shell {
         body = BodyModel(demo: false)
         money = MoneyModel(demo: false)
         training = WorkoutModel(demo: false)
+        cues = []
         Task { await LifeOS.shared.logout() }
     }
+
+    // MARK: Ani
+
+    /// Ani has something to say: she takes the knob until swiped away.
+    /// On the example day only -wants 1 gives her the knob, as in the shots.
+    var aniWants: Bool { forcedWants ?? (demo ? false : !cues.isEmpty) }
+
+    /// Her line in a section; none with -wants 0.
+    func cue(for tab: Tab) -> Cue? {
+        guard forcedWants != false else { return nil }
+        return cues.first { $0.tab == tab }
+    }
+
+    /// Her mood in the headers, from last night: today's digest, or the
+    /// band's night while the pills show another day.
+    var mood: AniMood {
+        AniMood.from(sleepMinutes: today.offset == 0 ? today.day.sleepMinutes : body.week.sleepMinutes)
+    }
+
+    /// The swipe on the knob: the first cue is gone until tomorrow.
+    func dismissCue() {
+        guard let first = cues.first else { return }
+        UserDefaults.standard.set(true, forKey: Self.dismissedKey(first.id))
+        cues.removeFirst()
+    }
+
+    /// The cues again from what the screens have loaded; a model still
+    /// loading gives none of its own.
+    func updateCues() {
+        guard !demo else { return }
+        let all = AniCues.cues(
+            today: today.offset == 0 ? today.day : TodayModel.Snapshot(),
+            food: food.phase == .shown ? food.day : nil,
+            body: body.phase == .shown ? body.week : nil,
+            money: money.phase == .shown ? money.month : nil,
+            now: .now)
+        cues = all.filter { !UserDefaults.standard.bool(forKey: Self.dismissedKey($0.id)) }
+    }
+
+    private static func dismissedKey(_ id: String) -> String { "dismissed-\(Day.string())-\(id)" }
 
     /// The knob for the place the user is in.
     var knob: Knob.State {
@@ -491,7 +538,7 @@ struct Knob: View {
             .onChanged { drag = $0.translation }
             .onEnded { v in
                 if abs(v.translation.width) + abs(v.translation.height) > 50 {
-                    withAnimation(.spring(duration: 0.35)) { shell.aniWants = false; drag = .zero }
+                    withAnimation(.spring(duration: 0.35)) { shell.dismissCue(); drag = .zero }
                 } else {
                     withAnimation(.spring) { drag = .zero }
                 }
@@ -545,11 +592,10 @@ struct SectionsMenu: View {
         VStack(alignment: .leading, spacing: Space.l) {
             Button { shell.menu = false; shell.ani = true } label: {
                 HStack(spacing: Space.m) {
-                    AniAvatar(size: 48, mood: .bright, ring: true)
+                    AniAvatar(size: 48, mood: shell.mood, ring: true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Ани").font(Typo.bodyStrong).foregroundStyle(Palette.ink)
-                        // Her state from the night (Words.aniState) comes with her own screen.
-                        Text(shell.demo ? "Бодрая: спал 7 ч 12. Поговорить" : "Поговорить")
+                        Text(state + ". Поговорить")
                             .font(Typo.meta).foregroundStyle(Palette.ink2)
                     }
                     Spacer()
@@ -580,5 +626,11 @@ struct SectionsMenu: View {
         }
         .padding(Space.edge)
         .padding(.top, Space.s)
+    }
+
+    /// "Бодрая: спал 7 ч 12", her screen's "Бодрая · спал 7 ч 12" in a sentence.
+    private var state: String {
+        let sleep = shell.today.offset == 0 ? shell.today.day.sleepMinutes : shell.body.week.sleepMinutes
+        return Words.aniState(sleep).replacingOccurrences(of: " · ", with: ": ")
     }
 }

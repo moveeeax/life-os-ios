@@ -1,0 +1,98 @@
+import Foundation
+import Testing
+@testable import LifeOS
+
+/// Today at hh:mm, local time: the rules take the moment, never the clock.
+private func at(_ hour: Int, _ minute: Int) -> Date {
+    Day.calendar.date(bySettingHour: hour, minute: minute, second: 0, of: .now)!
+}
+
+@MainActor struct CuesTests {
+    @Test func meetingSoonWithoutLunch() {
+        var f = FoodModel.Snapshot.demo
+        f.meals[1] = .init(id: "lunch", title: "Обед")
+        let c = AniCues.cues(today: .demo, food: f, body: .demo, money: .demo, now: at(14, 20))   // demo: созвон в 15:00
+        #expect(c.first?.text == "Через 40 минут созвон. Пообедаем до него?")
+        #expect(c.first?.kind == .food)
+        #expect(c.first?.action == "Обед")
+        #expect(c.first?.tab == .today)
+    }
+
+    @Test func lunchLoggedNoMeetingCue() {
+        let c = AniCues.cues(today: .demo, food: .demo, body: .demo, money: nil, now: at(14, 20))
+        #expect(!c.contains { $0.id == "meeting-soon" })
+    }
+
+    @Test func meetingTooFarOrOutsideLunch() {
+        var f = FoodModel.Snapshot.demo
+        f.meals[1] = .init(id: "lunch", title: "Обед")
+        // 15:00 is 70 minutes away at 13:50, 5 minutes away at 14:55.
+        #expect(!AniCues.cues(today: .demo, food: f, body: nil, money: nil, now: at(13, 50)).contains { $0.id == "meeting-soon" })
+        #expect(!AniCues.cues(today: .demo, food: f, body: nil, money: nil, now: at(14, 55)).contains { $0.id == "meeting-soon" })
+    }
+
+    @Test func quietMorning() {
+        var t = TodayModel.Snapshot.demo; t.next = []; t.sleepMinutes = 450
+        var b = BodyModel.Snapshot.demo; b.lastMeasureDate = Day.string(-2)
+        let f = FoodModel.Snapshot.demo
+        #expect(AniCues.cues(today: t, food: f, body: b, money: nil, now: at(9, 0)).isEmpty)
+    }
+
+    @Test func mealMissing() {
+        var t = TodayModel.Snapshot.demo; t.next = []
+        var f = FoodModel.Snapshot.demo
+        f.meals[1] = .init(id: "lunch", title: "Обед")
+        let lunch = AniCues.cues(today: t, food: f, body: nil, money: nil, now: at(14, 0))
+        #expect(lunch.first == Cue(id: "meal-missing", tab: .food, text: "Обед еще не записан. Запишем?",
+                                    action: "Обед", kind: .food))
+        // Lunch not missed yet at 13:00.
+        #expect(AniCues.cues(today: t, food: f, body: nil, money: nil, now: at(13, 0)).isEmpty)
+        let dinner = AniCues.cues(today: t, food: .demo, body: nil, money: nil, now: at(20, 30))
+        #expect(dinner.first?.text == "Ужин еще не записан. Запишем?")
+        var morning = FoodModel.Snapshot.demo
+        morning.meals[0] = .init(id: "breakfast", title: "Завтрак")
+        let breakfast = AniCues.cues(today: t, food: morning, body: nil, money: nil, now: at(11, 0))
+        #expect(breakfast.first?.text == "Завтрак еще не записан. Запишем?")
+        #expect(breakfast.first?.action == "Завтрак")
+    }
+
+    @Test func sleepShort() {
+        var t = TodayModel.Snapshot.demo; t.next = []
+        var b = BodyModel.Snapshot.demo; b.sleepMinutes = 340; b.lastMeasureDate = Day.string(-1)
+        let c = AniCues.cues(today: t, food: nil, body: b, money: nil, now: at(9, 0))
+        #expect(c == [Cue(id: "sleep-short", tab: .body, text: "Спал 5 ч 40. Сегодня полегче: без тяжелых подходов?",
+                          action: nil, kind: nil)])
+    }
+
+    @Test func measureStale() {
+        var t = TodayModel.Snapshot.demo; t.next = []
+        let now = at(9, 0)
+        var b = BodyModel.Snapshot.demo; b.lastMeasureDate = Day.string(-12, from: now)
+        #expect(AniCues.cues(today: t, food: nil, body: b, money: nil, now: now)
+            == [Cue(id: "measure-stale", tab: .body, text: "Талию не мерили 12 дней. Сделаем сегодня?",
+                    action: "Замер", kind: .measure)])
+        b.lastMeasureDate = Day.string(-10, from: now)
+        #expect(AniCues.cues(today: t, food: nil, body: b, money: nil, now: now).isEmpty)
+        b.lastMeasureDate = nil
+        #expect(AniCues.cues(today: t, food: nil, body: b, money: nil, now: now).first?.text
+            == "Замеров еще нет. Сделаем первый?")
+    }
+
+    @Test func budgetOver() {
+        var t = TodayModel.Snapshot.demo; t.next = []
+        let c = AniCues.cues(today: t, food: nil, body: nil, money: .demo, now: at(9, 0))
+        #expect(c == [Cue(id: "budget-over", tab: .money, text: "«Кафе» уже на \(Num.int(3800)) ₸ выше бюджета.",
+                          action: nil, kind: nil)])
+    }
+
+    @Test func mood() {
+        #expect(AniMood.from(sleepMinutes: 432) == .bright)
+        #expect(AniMood.from(sleepMinutes: 340) == .sleepy)
+        #expect(AniMood.from(sleepMinutes: 390) == .fine)
+        #expect(AniMood.from(sleepMinutes: nil) == .fine)
+        #expect(Words.aniState(432) == "Бодрая · спал 7 ч 12")
+        #expect(Words.aniState(340) == "Сонная · спал 5 ч 40")
+        #expect(Words.aniState(390) == "В порядке · спал 6 ч 30")
+        #expect(Words.aniState(nil) == "В порядке")
+    }
+}

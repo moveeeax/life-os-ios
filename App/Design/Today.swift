@@ -36,7 +36,7 @@ struct TodayScreen: View {
     private var d: TodayModel.Snapshot { shell.today.day }
 
     var body: some View {
-        Page(title: "Сегодня", note: d.weather, mood: .bright) {
+        Page(title: "Сегодня", note: d.weather, mood: shell.mood) {
             Pills(items: model.pills, selected: $day)
                 .gesture(DragGesture(minimumDistance: 30).onEnded { v in
                     withAnimation(.snappy) {
@@ -80,9 +80,7 @@ struct TodayScreen: View {
         DayRibbon(spans: d.ribbon, now: d.now)
         .padding(.top, Space.xs)
 
-        if shell.aniWants {
-            AniLine(text: "Через 40 минут созвон. Пообедаем до него?", action: "Обед") { shell.open(.food) }
-        }
+        if let cue = shell.cue(for: .today) { AniCueLine(cue: cue) }
 
         BlockTitle(title: "Дальше", trailing: "все задачи") {
             openURL(TodayModel.section("tasks", "", "").url)

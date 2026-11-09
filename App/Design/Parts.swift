@@ -25,7 +25,18 @@ struct ScreenHeader: View {
 
 /// How Ani looks in a circle: her honey hair over the dress. Her state shows
 /// in the ring and the face (sleepy closes the eyes to lines).
-enum AniMood { case fine, bright, sleepy, asking }
+enum AniMood {
+    case fine, bright, sleepy, asking
+
+    /// Her mood from the night: seven hours and more bright, under six
+    /// sleepy, no night known fine.
+    nonisolated static func from(sleepMinutes: Int?) -> AniMood {
+        guard let m = sleepMinutes else { return .fine }
+        if m >= 420 { return .bright }
+        if m < 360 { return .sleepy }
+        return .fine
+    }
+}
 
 struct AniAvatar: View {
     var size: CGFloat = 44
@@ -272,6 +283,18 @@ struct AniLine: View {
         }
         .padding(Space.m)
         .background(Palette.honeySoft, in: RoundedRectangle(cornerRadius: Radius.card - 4, style: .continuous))
+    }
+}
+
+/// A cue as Ani's line: its action opens the sheet for its kind.
+struct AniCueLine: View {
+    @Environment(Shell.self) private var shell
+    let cue: Cue
+
+    var body: some View {
+        AniLine(text: cue.text, action: cue.action) {
+            if let kind = cue.kind { shell.open(kind) }
+        }
     }
 }
 

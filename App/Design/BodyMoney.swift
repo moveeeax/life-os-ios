@@ -7,7 +7,7 @@ struct BodyScreen: View {
     private var w: BodyModel.Snapshot { shell.body.week }
 
     var body: some View {
-        Page(title: "Тело", note: "неделя", mood: .bright) {
+        Page(title: "Тело", note: "неделя", mood: shell.mood) {
             Pills(items: ["Сводка", "Тренировки", "Замеры"], selected: $part)
             if shell.load == .loading {
                 Placeholder(height: 200)
@@ -49,9 +49,7 @@ struct BodyScreen: View {
             Spark(values: w.sleep7, tint: Palette.body, bars: true).frame(height: 44)
         }
 
-        if shell.aniWants {
-            AniLine(text: "Талию не мерили 12 дней. Сделаем сегодня?", action: "Замер") { shell.open(.measure) }
-        }
+        if let cue = shell.cue(for: .body) { AniCueLine(cue: cue) }
 
         if !w.bandEmpty {
             Grid(horizontalSpacing: Space.l, verticalSpacing: Space.l) {
@@ -193,7 +191,8 @@ struct MoneyScreen: View {
     private var m: MoneyModel.Snapshot { shell.money.month }
 
     var body: some View {
-        Page(title: "Деньги", note: m.monthName) {
+        // The design drew this header with her plain face; the example day keeps it.
+        Page(title: "Деньги", note: m.monthName, mood: shell.demo ? .fine : shell.mood) {
             Pills(items: ["Расходы", "Доходы", "Счета", "Бюджеты"], selected: $part)
             if shell.load == .loading {
                 Placeholder(height: 160)
@@ -309,9 +308,6 @@ struct MoneyScreen: View {
             }
             .padding(.vertical, Space.xs)
         }
-        // Ani's cues come in their own step; until then only the example says this.
-        if shell.demo {
-            AniLine(text: "Кафе уже на 3 800 ₸ выше бюджета, а месяц прошел на треть.", action: nil, mood: .asking)
-        }
+        if let cue = shell.cue(for: .money) { AniCueLine(cue: cue) }
     }
 }

@@ -15,7 +15,8 @@ struct FoodScreen: View {
     private var shown: String { pills.indices.contains(part) ? pills[part] : pills[0] }
 
     var body: some View {
-        Page(title: "Еда", note: shell.demo ? "Пн, 9 нояб." : Day.label()) {
+        // The design drew this header with her plain face; the example day keeps it.
+        Page(title: "Еда", note: shell.demo ? "Пн, 9 нояб." : Day.label(), mood: shell.demo ? .fine : shell.mood) {
             Pills(items: pills, selected: $part)
             switch (shell.load, shown) {
             case (.loading, _): Placeholder(height: 120)
@@ -38,9 +39,7 @@ struct FoodScreen: View {
             macro("Углеводы", day.carbs, day.carbsTarget)
         }
 
-        if shell.aniWants {
-            AniLine(text: "По плану перекус в 16:30: творог и банан. Записать как есть?", action: "Да") {}
-        }
+        if let cue = shell.cue(for: .food) { AniCueLine(cue: cue) }
 
         Card {
             ForEach(Array(day.meals.enumerated()), id: \.element.id) { i, m in

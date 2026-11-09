@@ -85,6 +85,18 @@ enum Words {
         return String(format: "%d ч %02d", m / 60, m % 60)
     }
 
+    /// Ani's state from the night, as her screen and the menu say it:
+    /// "Бодрая · спал 7 ч 12", "В порядке" with no night known.
+    static func aniState(_ sleepMinutes: Int?) -> String {
+        let word: String
+        switch AniMood.from(sleepMinutes: sleepMinutes) {
+        case .bright: word = "Бодрая"
+        case .sleepy: word = "Сонная"
+        default: word = "В порядке"
+        }
+        return sleepMinutes.map { word + " · спал " + duration($0) } ?? word
+    }
+
     /// "ноябрь": the month of a date, lower case, in the nominative.
     static func monthName(_ date: Date) -> String {
         let f = DateFormatter()
