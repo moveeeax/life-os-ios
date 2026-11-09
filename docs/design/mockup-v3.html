@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Life OS · дизайн v3</title>
+<style>
+  :root {
+    --fog: #F2F2F6; --paper: #fff; --ink: #22263A; --ink-2: #6B6F80; --ink-3: #A5A8B5;
+    --honey: #E2B35C; --honey-soft: #FBF1DC;
+    --food: #4FA86B; --money: #3F93A3; --body: #6B7FD7;
+    --r-card: 20px; --r-pill: 999px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #e9e9ee; color: var(--ink); font: 15px/1.45 -apple-system, "SF Pro Text", system-ui, sans-serif; padding: 28px 24px 60px; }
+  h1 { font-size: 22px; font-weight: 600; margin: 0 0 6px; }
+  .lead { color: var(--ink-2); margin: 0 0 22px; max-width: 70ch; }
+  h2 { font-size: 16px; font-weight: 600; margin: 34px 0 12px; }
+  .tokens { display: flex; gap: 10px; flex-wrap: wrap; }
+  .sw { width: 120px; border-radius: 14px; padding: 10px; background: var(--paper); font-size: 12px; }
+  .sw i { display: block; height: 40px; border-radius: 10px; margin-bottom: 8px; }
+  .sw small { color: var(--ink-2); }
+  .row { display: flex; gap: 26px; flex-wrap: wrap; align-items: flex-start; }
+  .shot { width: 300px; }
+  .shot > .cap { font-size: 13px; color: var(--ink-2); margin: 0 0 10px 4px; }
+
+  /* phone */
+  .phone { width: 300px; height: 650px; border-radius: 42px; background: var(--fog); box-shadow: 0 0 0 9px #17181f, 0 14px 44px rgba(0,0,0,.28);
+           padding: 14px 16px 0; position: relative; overflow: hidden; display: flex; flex-direction: column; font-size: 13px; }
+  .phone > * { flex-shrink: 0; }
+  .sb { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; padding: 0 10px; margin-bottom: 10px; }
+  .top { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+  .top h3 { margin: 0; font-size: 26px; font-weight: 600; letter-spacing: -0.01em; flex: 1; }
+  .top .wx { color: var(--ink-2); font-size: 13px; }
+  .ani { width: 38px; height: 38px; border-radius: 50%; background: radial-gradient(circle at 50% 40%, var(--honey) 0 36%, var(--ink) 37%); box-shadow: 0 0 0 2.5px var(--paper), 0 0 0 4px var(--honey); flex: none; }
+
+  .pills { display: flex; gap: 6px; margin-bottom: 14px; overflow: hidden; }
+  .pill { padding: 6px 12px; border-radius: var(--r-pill); background: var(--paper); color: var(--ink-2); font-size: 13px; white-space: nowrap; }
+  .pill.on { background: var(--ink); color: #fff; }
+
+  /* ledger typography */
+  .num { font-family: ui-rounded, "SF Pro Rounded", -apple-system, system-ui, sans-serif; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .ledger { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; margin-bottom: 16px; }
+  .ledger > div { padding: 6px 0; border-bottom: 1px solid #e3e3ea; }
+  .ledger .num { font-size: 22px; display: block; line-height: 1.1; }
+  .ledger .num b { font-weight: 500; color: var(--ink-3); font-size: 14px; }
+  .ledger small { color: var(--ink-2); font-size: 12px; }
+  .bar { height: 3px; border-radius: 2px; background: #e3e3ea; margin-top: 6px; overflow: hidden; }
+  .bar i { display: block; height: 100%; }
+
+  .card { background: var(--paper); border-radius: var(--r-card); padding: 12px 14px; margin-bottom: 10px; }
+  .line { display: flex; align-items: center; gap: 8px; padding: 7px 0; font-size: 14px; }
+  .line + .line { border-top: 1px solid #f0f0f4; }
+  .line .fill { flex: 1; }
+  .line .meta { color: var(--ink-2); font-size: 12px; }
+  .line .plus { width: 26px; height: 26px; border-radius: 9px; border: 1.5px solid var(--ink); display: grid; place-items: center; font-size: 17px; color: var(--ink); }
+  .time { color: var(--ink-2); font-size: 12px; width: 38px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+
+  .ribbon { display: flex; height: 18px; border-radius: 6px; overflow: hidden; gap: 2px; margin: 4px 0 2px; }
+  .ribbon i { display: block; height: 100%; }
+  .ribbon-l { display: flex; justify-content: space-between; font-size: 10px; color: var(--ink-3); }
+
+  /* Ani's line */
+  .say { display: flex; gap: 10px; align-items: flex-start; background: var(--honey-soft); border-radius: 16px; padding: 10px 12px; margin-bottom: 12px; font-size: 13px; }
+  .say .ani { width: 28px; height: 28px; box-shadow: none; }
+  .say .act { margin-left: auto; align-self: center; background: var(--ink); color: #fff; border-radius: var(--r-pill); padding: 5px 10px; font-size: 12px; white-space: nowrap; }
+
+  /* the bar */
+  .bottom { margin-top: auto; display: flex; gap: 10px; align-items: center; padding: 0 0 14px; }
+  .tabs { flex: 1; display: flex; background: rgba(255,255,255,.82); backdrop-filter: blur(14px); border-radius: var(--r-pill); padding: 6px; box-shadow: 0 8px 24px rgba(34,38,58,.10), inset 0 0 0 1px rgba(255,255,255,.9); }
+  .tab { flex: 1; text-align: center; font-size: 9px; line-height: 1; color: var(--ink-2); padding: 6px 0 5px; border-radius: var(--r-pill); min-width: 0; }
+  .tab span { display: block; font-size: 15px; line-height: 1; margin-bottom: 4px; }
+  .tab.on { background: var(--ink); color: #fff; }
+  .knob { width: 54px; height: 54px; border-radius: 50%; background: var(--ink); color: #fff; display: grid; place-items: center; font-size: 26px; flex: none; box-shadow: 0 8px 24px rgba(34,38,58,.22); position: relative; }
+  .knob.ctx { font-size: 13px; font-weight: 600; }
+  .knob.ani { background: var(--honey); padding: 3px; }
+  .knob.ani i { display: block; width: 100%; height: 100%; border-radius: 50%; background: radial-gradient(circle at 50% 40%, var(--honey) 0 36%, var(--ink) 37%); }
+  .knob .badge { position: absolute; top: -3px; right: -3px; width: 14px; height: 14px; border-radius: 50%; background: var(--honey); border: 2px solid var(--fog); }
+
+  /* sheet */
+  .dim { position: absolute; inset: 0; background: rgba(34,38,58,.35); }
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--paper); border-radius: 28px 28px 0 0; padding: 10px 18px 24px; }
+  .grab { width: 36px; height: 4px; border-radius: 2px; background: #d6d6de; margin: 0 auto 14px; }
+  .input { border-radius: 18px; background: var(--fog); padding: 13px 14px; font-size: 16px; display: flex; justify-content: space-between; align-items: center; }
+  .mic { width: 32px; height: 32px; border-radius: 50%; background: var(--ink); color: #fff; display: grid; place-items: center; font-size: 15px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 12px 0 6px; }
+  .chip { border-radius: var(--r-pill); border: 1px solid #e0e0e8; padding: 6px 11px; font-size: 12px; color: var(--ink-2); }
+  .chip.on { border-color: var(--ink); color: var(--ink); }
+  .parsed { margin: 8px 0 12px; }
+  .parsed .line { font-size: 13px; }
+  .save { background: var(--ink); color: #fff; border-radius: 16px; padding: 13px; text-align: center; font-weight: 600; font-size: 15px; }
+
+  .bars3 { display: flex; flex-direction: column; gap: 14px; }
+  .bars3 .b { background: var(--fog); border-radius: 22px; padding: 14px 16px 12px; width: 300px; }
+  .bars3 .cap { font-size: 12px; color: var(--ink-2); margin: 0 0 10px; }
+  .bars3 .bottom { margin: 0; padding: 0; }
+</style>
+</head>
+<body>
+
+<h1>Life OS в телефоне · подход v3</h1>
+<p class="lead">Числа дня крупно и без колец, карточки только там, где есть что нажать, мед оставлен Ани. Круглая кнопка у панели – одна на все: «+» по месту, общий лист по удержанию, Ани, когда ей есть что сказать.</p>
+
+<h2>Палитра</h2>
+<div class="tokens">
+  <div class="sw"><i style="background:#F2F2F6;border:1px solid #e3e3ea"></i>Туман<br><small>фон · #F2F2F6</small></div>
+  <div class="sw"><i style="background:#fff;border:1px solid #e3e3ea"></i>Бумага<br><small>карточки · #FFFFFF</small></div>
+  <div class="sw"><i style="background:#22263A"></i>Чернила<br><small>текст, кнопки · ее платье</small></div>
+  <div class="sw"><i style="background:#E2B35C"></i>Мед<br><small>только Ани · ее волосы</small></div>
+  <div class="sw"><i style="background:#4FA86B"></i>Еда<br><small>#4FA86B</small></div>
+  <div class="sw"><i style="background:#3F93A3"></i>Деньги<br><small>#3F93A3 · из примеров</small></div>
+  <div class="sw"><i style="background:#6B7FD7"></i>Тело<br><small>#6B7FD7</small></div>
+</div>
+
+<h2>Экраны</h2>
+<div class="row">
+
+  <!-- TODAY -->
+  <div class="shot"><p class="cap">Сегодня. Сводка текстом, лента дня, дальше.</p>
+  <div class="phone">
+    <div class="sb"><span>9:41</span><span>●●●</span></div>
+    <div class="top"><div class="ani"></div><h3>Сегодня</h3><span class="wx">−2°</span></div>
+    <div class="pills"><span class="pill">Вчера</span><span class="pill on">Пн, 9 нояб.</span><span class="pill">Завтра</span><span class="pill">Неделя</span></div>
+    <div class="ledger">
+      <div><span class="num">1 240 <b>/ 2 000</b></span><small>ккал</small><div class="bar"><i style="width:62%;background:var(--food)"></i></div></div>
+      <div><span class="num">58 <b>/ 120 г</b></span><small>белок</small><div class="bar"><i style="width:48%;background:var(--food)"></i></div></div>
+      <div><span class="num">8 400 <b>₸</b></span><small>потрачено сегодня</small><div class="bar"><i style="width:30%;background:var(--money)"></i></div></div>
+      <div><span class="num">7 ч 12</span><small>сон · пульс 58</small><div class="bar"><i style="width:80%;background:var(--body)"></i></div></div>
+    </div>
+    <div class="ribbon"><i style="flex:3;background:#c9cad6"></i><i style="flex:1;background:var(--body)"></i><i style="flex:2;background:var(--ink)"></i><i style="flex:1;background:var(--honey)"></i><i style="flex:3;background:#e3e3ea"></i></div>
+    <div class="ribbon-l"><span>6:00</span><span>зал</span><span>фокус</span><span>15:00</span><span>23:00</span></div>
+    <div class="card" style="margin-top:14px">
+      <div class="line"><span class="time">15:00</span><span class="fill">Созвон с клиентом</span><span class="dot" style="background:var(--honey)"></span></div>
+      <div class="line"><span class="time">18:00</span><span class="fill">Отправить счет</span><span class="meta">задача</span></div>
+      <div class="line"><span class="time">18:30</span><span class="fill">Ноги</span><span class="meta">по программе</span></div>
+      <div class="line"><span class="time"></span><span class="fill" style="color:var(--ink-2)">Привычки: вода ✓, растяжка ✓, чтение</span></div>
+    </div>
+        <div class="bottom">
+      <div class="tabs"><div class="tab on"><span>◉</span>Сегодня</div><div class="tab"><span>◔</span>Еда</div><div class="tab"><span>♥︎</span>Тело</div><div class="tab"><span>₸</span>Деньги</div></div>
+      <div class="knob">+</div>
+    </div>
+  </div></div>
+
+  <!-- MONEY -->
+  <div class="shot"><p class="cap">Деньги. Итог по валютам отдельно, «+» у категории, кнопка знает, что добавить.</p>
+  <div class="phone">
+    <div class="sb"><span>9:41</span><span>●●●</span></div>
+    <div class="top"><div class="ani"></div><h3>Деньги</h3><span class="wx">ноябрь</span></div>
+    <div class="pills"><span class="pill on">Расходы</span><span class="pill">Доходы</span><span class="pill">Счета</span><span class="pill">Бюджеты</span></div>
+    <div class="ledger" style="grid-template-columns:1fr 1fr">
+      <div><span class="num">186 400 <b>₸</b></span><small>за ноябрь</small><div class="bar"><i style="width:62%;background:var(--money)"></i></div></div>
+      <div><span class="num">240 <b>$</b></span><small>за ноябрь</small><div class="bar"><i style="width:40%;background:var(--money)"></i></div></div>
+    </div>
+    <div class="card">
+      <div class="line"><span class="fill">Еда</span><span class="meta num">61 200 ₸</span><span class="plus">+</span></div>
+      <div class="line"><span class="fill">Кафе</span><span class="meta num">23 800 ₸</span><span class="plus">+</span></div>
+      <div class="line"><span class="fill">Транспорт</span><span class="meta num">9 600 ₸</span><span class="plus">+</span></div>
+      <div class="line"><span class="fill">Жилье</span><span class="meta num">80 000 ₸</span><span class="plus">+</span></div>
+      <div class="line"><span class="fill">Здоровье</span><span class="meta num">11 800 ₸</span><span class="plus">+</span></div>
+      <div class="line"><span class="fill">Подписки</span><span class="meta num">24 $</span><span class="plus">+</span></div>
+    </div>
+    <div class="bottom">
+      <div class="tabs"><div class="tab"><span>◉</span>Сегодня</div><div class="tab"><span>◔</span>Еда</div><div class="tab"><span>♥︎</span>Тело</div><div class="tab on"><span>₸</span>Деньги</div></div>
+      <div class="knob ctx">₸+</div>
+    </div>
+  </div></div>
+
+  <!-- SHEET -->
+  <div class="shot"><p class="cap">Удержание кнопки: одна строка на все. Разбор показан до записи.</p>
+  <div class="phone">
+    <div class="sb"><span>9:41</span><span>●●●</span></div>
+    <div class="top"><div class="ani"></div><h3>Сегодня</h3></div>
+    <div class="ledger"><div><span class="num">1 240 <b>/ 2 000</b></span><small>ккал</small></div><div><span class="num">8 400 <b>₸</b></span><small>сегодня</small></div></div>
+    <div class="dim"></div>
+    <div class="sheet">
+      <div class="grab"></div>
+      <div class="input"><span>кофе с сырником 2400</span><span class="mic">🎙</span></div>
+      <div class="chips"><span class="chip on">Сам пойму</span><span class="chip">Еда</span><span class="chip">Трата</span><span class="chip">Подход</span><span class="chip">Задача</span><span class="chip">Вода</span></div>
+      <div class="parsed">
+        <div class="line"><span class="dot" style="background:var(--money)"></span><span class="fill">Трата · Кафе · Kaspi</span><span class="num">2 400 ₸</span></div>
+        <div class="line"><span class="dot" style="background:var(--food)"></span><span class="fill">Перекус · капучино, сырник</span><span class="num">≈ 420 ккал</span></div>
+      </div>
+      <div class="save">Записать обе</div>
+    </div>
+  </div></div>
+
+</div>
+
+<h2>Нижняя панель: одна кнопка, три состояния</h2>
+<div class="row">
+  <div class="bars3">
+    <div class="b"><p class="cap">На «Сегодня». Касание – общий лист, удержание – веер типов.</p>
+      <div class="bottom"><div class="tabs"><div class="tab on"><span>◉</span>Сегодня</div><div class="tab"><span>◔</span>Еда</div><div class="tab"><span>♥︎</span>Тело</div><div class="tab"><span>₸</span>Деньги</div></div><div class="knob">+</div></div></div>
+    <div class="b"><p class="cap">В разделе. Кнопка добавляет то, что здесь: еду по времени дня, трату, подход на тренировке.</p>
+      <div class="bottom"><div class="tabs"><div class="tab"><span>◉</span>Сегодня</div><div class="tab on"><span>◔</span>Еда</div><div class="tab"><span>♥︎</span>Тело</div><div class="tab"><span>₸</span>Деньги</div></div><div class="knob ctx">Обед+</div></div></div>
+    <div class="b"><p class="cap">Ани хочет что-то сказать: в кнопке появляется она. Касание открывает ее, смахивание убирает до следующего раза.</p>
+      <div class="bottom"><div class="tabs"><div class="tab on"><span>◉</span>Сегодня</div><div class="tab"><span>◔</span>Еда</div><div class="tab"><span>♥︎</span>Тело</div><div class="tab"><span>₸</span>Деньги</div></div><div class="knob ani"><i></i><span class="badge"></span></div></div></div>
+  </div>
+  <div style="max-width:46ch;color:var(--ink-2);font-size:14px">
+    <p>Почему так. Четыре вкладки, без «Еще»: задачи, цели, поездки и заметки открываются с «Сегодня» (блок «дальше» и ссылки под ним) и из меню аватара. Кнопка отделена от капсулы, чтобы ее нельзя было спутать с вкладкой и чтобы она была под большим пальцем на любом размере экрана.</p>
+    <p>Ани в кнопке появляется только по поводу: не выспался, пора поесть по плану, давно не было замера. Ее цвет один, медовый, и больше нигде в интерфейсе не используется, поэтому ее присутствие читается сразу, даже боковым зрением.</p>
+    <p>Карточка с ее репликой внутри раздела выглядит так:</p>
+    <div class="say" style="width:300px"><div class="ani"></div><div>Талию не мерили 12 дней. Сделаем сегодня?</div><span class="act">Замер</span></div>
+  </div>
+</div>
+
+</body>
+</html>

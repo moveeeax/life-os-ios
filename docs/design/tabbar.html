@@ -1,0 +1,79 @@
+<style>
+  .grid4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 26px; margin-top: 16px; }
+  .v { background: #f2f2f7; border-radius: 26px; padding: 16px 14px 0; font: 13px -apple-system, system-ui, sans-serif; color: #1c1c1e; position: relative; height: 330px; overflow: hidden; display: flex; flex-direction: column; }
+  .v h3 { margin: 0 0 4px; font-size: 15px; }
+  .v p { margin: 0 0 10px; color: #6e6e73; font-size: 12px; line-height: 1.4; }
+  .ghost { background: #fff; border-radius: 18px; height: 60px; margin-bottom: 8px; opacity: .7; }
+  .bar { margin-top: auto; }
+  .t { text-align: center; font-size: 10px; color: #8e8e93; flex: 1; }
+  .t span { display: block; font-size: 19px; line-height: 1.2; }
+  .t.on { color: #3f93a3; font-weight: 600; }
+  .accent { background: linear-gradient(135deg,#3f93a3,#62b2bd); color: #fff; }
+  .ani { width: 100%; height: 100%; border-radius: 50%; background: radial-gradient(circle at 50% 38%, #f6d38b 0 36%, #2c2c3c 37%); }
+  .flat { background: #fff; border-radius: 26px 26px 0 0; display: flex; padding: 10px 4px 20px; margin: 0 -14px; }
+  .notch { background: #fff; border-radius: 26px 26px 0 0; display: flex; align-items: flex-end; padding: 10px 4px 20px; margin: 0 -14px; position: relative; }
+  .center { width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; font-size: 30px; margin-top: -34px; box-shadow: 0 6px 16px rgba(63,147,163,.4); border: 4px solid #f2f2f7; flex: none; }
+  .glass { margin: 0 4px 16px; display: flex; gap: 10px; align-items: center; }
+  .caps { flex: 1; background: rgba(255,255,255,.75); backdrop-filter: blur(12px); border-radius: 999px; display: flex; padding: 8px 6px; box-shadow: 0 6px 20px rgba(0,0,0,.08), inset 0 0 0 1px rgba(255,255,255,.8); }
+  .round { width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; font-size: 28px; box-shadow: 0 6px 16px rgba(63,147,163,.35); flex: none; }
+  .sel { background: #e8f4f6; border-radius: 999px; }
+  .menu { position: absolute; right: 18px; bottom: 84px; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
+  .mi { background: #fff; border-radius: 999px; padding: 8px 14px; box-shadow: 0 4px 12px rgba(0,0,0,.1); font-size: 13px; display: flex; gap: 8px; align-items: center; }
+  .mi b { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-weight: 400; }
+  .ctx { position: absolute; left: 50%; transform: translateX(-50%); bottom: 88px; background: #1c1c1e; color: #fff; border-radius: 10px; padding: 6px 10px; font-size: 11px; white-space: nowrap; }
+</style>
+
+<h2>Нижняя панель: четыре подхода</h2>
+<p class="subtitle">Над каждой панелью краткая идея. Можно выбрать один или собрать из нескольких.</p>
+
+<div class="grid4">
+
+  <div class="v option" data-choice="flat" onclick="toggleSelect(this)">
+    <h3>A. Пять вкладок</h3>
+    <p>Как в твоем примере. Просто и привычно, но быстрый ввод живет отдельной плавающей кнопкой и перекрывает контент.</p>
+    <div class="ghost"></div><div class="ghost"></div>
+    <div class="bar flat">
+      <div class="t on"><span>◉</span>Сегодня</div><div class="t"><span>◔</span>Еда</div><div class="t"><span>♥︎</span>Тело</div><div class="t"><span>₸</span>Деньги</div><div class="t"><span>⋯</span>Еще</div>
+    </div>
+  </div>
+
+  <div class="v option" data-choice="center-plus" onclick="toggleSelect(this)">
+    <h3>B. «+» в центре панели</h3>
+    <p>Четыре вкладки и большой «+» посередине, под большим пальцем. Касание открывает лист «одна строка на все», удержание – быстрые типы веером.</p>
+    <div class="ghost"></div>
+    <div class="menu" style="right:50%;transform:translateX(50%);bottom:96px;align-items:center">
+      <div class="mi"><b style="background:#e8f7ec">🍽</b>Еда</div><div class="mi"><b style="background:#fff4e0">₸</b>Трата</div><div class="mi"><b style="background:#e8f0ff">🏋︎</b>Подход</div><div class="mi"><b style="background:#eef7f8">○</b>Задача</div></div>
+    <div class="bar notch">
+      <div class="t on"><span>◉</span>Сегодня</div><div class="t"><span>◔</span>Еда</div>
+      <div class="center accent">+</div>
+      <div class="t"><span>♥︎</span>Тело</div><div class="t"><span>₸</span>Деньги</div>
+    </div>
+  </div>
+
+  <div class="v option" data-choice="glass-ani" onclick="toggleSelect(this)">
+    <h3>C. Стеклянная капсула + Ани</h3>
+    <p>Плавающая капсула со вкладками в духе нового iOS, рядом круглая кнопка. В покое это «+», а когда Ани есть что сказать, на ее месте появляется сама Ани.</p>
+    <div class="ghost"></div><div class="ghost"></div>
+    <div class="bar glass">
+      <div class="caps"><div class="t on sel"><span>◉</span>Сегодня</div><div class="t"><span>◔</span>Еда</div><div class="t"><span>♥︎</span>Тело</div><div class="t"><span>₸</span>Деньги</div></div>
+      <div class="round" style="padding:3px;background:#fff"><div class="ani"></div></div>
+    </div>
+  </div>
+
+  <div class="v option" data-choice="context" onclick="toggleSelect(this)">
+    <h3>D. «+» по месту</h3>
+    <p>«+» знает, где ты: на вкладке «Деньги» это трата, в «Еде» – прием пищи по времени дня, в «Теле» во время тренировки – подход. Удержание открывает общий лист.</p>
+    <div class="ghost"></div>
+    <div class="ctx">Обед · 13:20</div>
+    <div class="bar notch">
+      <div class="t"><span>◉</span>Сегодня</div><div class="t on"><span>◔</span>Еда</div>
+      <div class="center accent" style="font-size:20px">🍽+</div>
+      <div class="t"><span>♥︎</span>Тело</div><div class="t"><span>₸</span>Деньги</div>
+    </div>
+  </div>
+
+</div>
+
+<div class="section" style="margin-top:22px">
+  <p>Во всех вариантах кроме A раздел «Еще» уходит из панели: задачи, цели, поездки и заметки открываются с главной или из меню аватара. Если без «Еще» неудобно, пятой вкладкой можно сделать раздел, который ты выберешь сам.</p>
+</div>
