@@ -52,50 +52,6 @@ struct TodayDigest: Decodable, Sendable {
     let errors: [String]
 }
 
-// MARK: GET food/day (schema FoodDay)
-
-struct FoodDay: Decodable, Sendable {
-    struct Totals: Decodable, Sendable {
-        let kcal: Double
-        let proteinG: Double
-        let fatG: Double
-        let carbsG: Double
-        let entries: Int
-    }
-
-    struct Entry: Decodable, Sendable, Identifiable {
-        let id: String
-        let meal: String
-        let name: String
-        let kcal: Double
-        let proteinG: Double
-        let loggedAt: String
-    }
-
-    struct Meals: Decodable, Sendable {
-        let breakfast: [Entry]
-        let lunch: [Entry]
-        let dinner: [Entry]
-        let snack: [Entry]
-
-        var all: [Entry] { breakfast + lunch + snack + dinner }
-    }
-
-    /// Null until the profile is complete.
-    struct Targets: Decodable, Sendable {
-        let kcal: Int
-        let proteinG: Int
-        let fatG: Int
-        let carbsG: Int
-    }
-
-    let date: String
-    let totals: Totals
-    let meals: Meals
-    let targets: Targets?
-    let waterMl: Int?
-}
-
 // MARK: GET now/day (schema NowDay)
 
 struct NowDay: Decodable, Sendable {

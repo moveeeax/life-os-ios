@@ -98,6 +98,7 @@ final class Shell {
     let demo: Bool
 
     private(set) var today: TodayModel
+    private(set) var food: FoodModel
 
     init() {
         let d = UserDefaults.standard
@@ -120,6 +121,7 @@ final class Shell {
         workout = d.bool(forKey: "workout")
         hour = d.string(forKey: "hour").flatMap(Int.init) ?? Calendar.current.component(.hour, from: .now)
         today = TodayModel(demo: demo)
+        food = FoodModel(demo: demo)
     }
 
     /// What the screen in front shows besides its data.
@@ -131,7 +133,12 @@ final class Shell {
             if offline { return .offline }
             return today.day.empty ? .empty : .ready
         }
-        // Food, Body, Money and the workout still draw the example data;
+        if !workout && tab == .food {
+            if food.phase == .loading { return .loading }
+            if offline { return .offline }
+            return food.day.empty ? .empty : .ready
+        }
+        // Body, Money and the workout still draw the example data;
         // their models come in their own steps.
         return offline ? .offline : .ready
     }
@@ -170,7 +177,9 @@ final class Shell {
     func refresh() async {
         guard !demo, signedIn else { return }
         Link.shared.outbox.flush()
-        await today.reload()
+        async let a: Void = self.today.reload()
+        async let b: Void = self.food.reload()
+        _ = await (a, b)
     }
 
     /// The OfflineStrip's "Повторить".
@@ -189,6 +198,7 @@ final class Shell {
         guard !demo else { return }
         Link.shared.forget()
         today = TodayModel(demo: false)
+        food = FoodModel(demo: false)
         Task { await LifeOS.shared.logout() }
     }
 
@@ -198,7 +208,7 @@ final class Shell {
         if workout { return .context("Подход") }
         switch tab {
         case .today: return .plus
-        case .food: return .context(Sample.meal(at: hour))
+        case .food: return .context(FoodModel.meal(at: hour).title)
         case .body: return .context("Замер")
         case .money: return .context("₸")
         }

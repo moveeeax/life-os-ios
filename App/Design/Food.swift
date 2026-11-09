@@ -3,34 +3,37 @@ import SwiftUI
 struct FoodScreen: View {
     @Environment(Shell.self) private var shell
     @State private var part = UserDefaults.standard.bool(forKey: "plan") ? 1 : 0
-    @State private var water = UserDefaults.standard.string(forKey: "load") == "empty" ? 0 : 5
+
+    private var model: FoodModel { shell.food }
+    private var day: FoodModel.Snapshot { model.day }
+
+    /// The site has no meal plan: "План" is the design's proposal and shows
+    /// on the example day only.
+    private var pills: [String] { shell.demo ? ["Дневник", "План", "Продукты"] : ["Дневник", "Продукты"] }
+    private var shown: String { pills.indices.contains(part) ? pills[part] : pills[0] }
 
     var body: some View {
-        Page(title: "Еда", note: "Пн, 9 нояб.") {
-            Pills(items: ["Дневник", "План", "Продукты"], selected: $part)
-            switch (shell.load, part) {
+        Page(title: "Еда", note: shell.demo ? "Пн, 9 нояб." : Day.label()) {
+            Pills(items: pills, selected: $part)
+            switch (shell.load, shown) {
             case (.loading, _): Placeholder(height: 120)
-            case (_, 1): plan
+            case (_, "План"): plan
+            case (_, "Продукты"): products
             case (.empty, _): empty
             default: diary
             }
         }
+        .task { await model.reload() }
     }
 
     // MARK: Diary
 
     @ViewBuilder private var diary: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(Num.int(1240)).font(Typo.hero).foregroundStyle(Palette.ink)
-            Text("/ 2 000 ккал").font(Typo.number(17, .medium)).foregroundStyle(Palette.ink3)
-            Spacer()
-            Text("осталось 760").font(Typo.meta).foregroundStyle(Palette.ink2)
-        }
-        Progress(value: 0.62, tint: Palette.food, height: 4)
+        hero
         HStack(spacing: Space.l) {
-            macro("Белок", 58, 120)
-            macro("Жиры", 44, 70)
-            macro("Углеводы", 142, 220)
+            macro("Белок", day.protein, day.proteinTarget)
+            macro("Жиры", day.fat, day.fatTarget)
+            macro("Углеводы", day.carbs, day.carbsTarget)
         }
 
         if shell.aniWants {
@@ -38,7 +41,7 @@ struct FoodScreen: View {
         }
 
         Card {
-            ForEach(Array(Sample.meals.enumerated()), id: \.element.id) { i, m in
+            ForEach(Array(day.meals.enumerated()), id: \.element.id) { i, m in
                 Row(leading: m.time ?? "", title: m.title, subtitle: m.items, first: i == 0) {
                     if let k = m.kcal {
                         Text("\(Num.int(k)) ккал").font(Typo.small).foregroundStyle(Palette.ink2)
@@ -50,22 +53,27 @@ struct FoodScreen: View {
 
         waterRow
 
-        BlockTitle(title: "Часто ешь", trailing: "в одно касание")
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Space.s) {
-                ForEach(Sample.frequent, id: \.self) { f in
-                    HStack(spacing: 6) {
-                        Image(systemName: "plus").font(.system(size: 12, weight: .bold))
-                        Text(f).font(Typo.callout)
+        if !day.frequent.isEmpty {
+            BlockTitle(title: "Часто ешь", trailing: "в одно касание")
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: Space.s) {
+                    ForEach(day.frequent) { f in
+                        Button { withAnimation(.snappy) { model.add(f) } } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "plus").font(.system(size: 12, weight: .bold))
+                                Text(f.name).font(Typo.callout)
+                            }
+                            .foregroundStyle(Palette.ink)
+                            .padding(.horizontal, 14).frame(height: 44)
+                            .background(Palette.paper, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .foregroundStyle(Palette.ink)
-                    .padding(.horizontal, 14).frame(height: 44)
-                    .background(Palette.paper, in: Capsule())
                 }
+                .padding(.horizontal, Space.edge)
             }
-            .padding(.horizontal, Space.edge)
+            .padding(.horizontal, -Space.edge)
         }
-        .padding(.horizontal, -Space.edge)
 
         Button {} label: {
             HStack(spacing: Space.m) {
@@ -84,30 +92,57 @@ struct FoodScreen: View {
         .buttonStyle(.plain)
     }
 
-    private func macro(_ title: String, _ value: Int, _ goal: Int) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 3) {
-                Text("\(value)").font(Typo.number(19))
-                Text("/ \(goal) г").font(Typo.number(12, .medium)).foregroundStyle(Palette.ink3)
+    /// The day's kcal; with a target, of it, with what is left and a bar.
+    /// Without one (the profile is not complete) the number alone.
+    @ViewBuilder private var hero: some View {
+        let kcal = Int(day.kcal.rounded())
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(Num.int(kcal)).font(Typo.hero).foregroundStyle(Palette.ink)
+            Text(day.kcalTarget.map { "/ \(Num.int($0)) ккал" } ?? "ккал")
+                .font(Typo.number(17, .medium)).foregroundStyle(Palette.ink3)
+            Spacer()
+            if let t = day.kcalTarget {
+                Text(kcal <= t ? "осталось \(Num.int(t - kcal))" : "сверх \(Num.int(kcal - t))")
+                    .font(Typo.meta).foregroundStyle(Palette.ink2)
             }
-            .foregroundStyle(Palette.ink)
-            Text(title).font(Typo.meta).foregroundStyle(Palette.ink2)
-            Progress(value: Double(value) / Double(goal), tint: Palette.food)
+        }
+        if let t = day.kcalTarget {
+            Progress(value: t > 0 ? min(1, day.kcal / Double(t)) : 0, tint: Palette.food, height: 4)
         }
     }
 
+    private func macro(_ title: String, _ value: Double, _ goal: Int?) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text("\(Int(value.rounded()))").font(Typo.number(19))
+                Text(goal.map { "/ \($0) г" } ?? "г").font(Typo.number(12, .medium)).foregroundStyle(Palette.ink3)
+            }
+            .foregroundStyle(Palette.ink)
+            Text(title).font(Typo.meta).foregroundStyle(Palette.ink2)
+            if let goal {
+                Progress(value: goal > 0 ? min(1, value / Double(goal)) : 0, tint: Palette.food)
+            }
+        }
+    }
+
+    /// The example day drawn empty (-load empty) has drunk nothing either.
+    private var waterMl: Int { shell.demo && shell.forcedLoad == .empty ? 0 : day.waterMl }
+
     /// Water in one tap: each glass is 250 ml; the whole row is the button.
     private var waterRow: some View {
-        Button { withAnimation(.snappy) { water = min(8, water + 1) } } label: {
+        let glasses = max(1, min(12, day.waterGoalMl / 250))
+        let full = waterMl / 250
+        return Button { withAnimation(.snappy) { model.addWater() } } label: {
             HStack(spacing: Space.m) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Вода").font(Typo.bodyStrong).foregroundStyle(Palette.ink)
-                    Text("\(Num.dec(Double(water) * 0.25, 2)) из 2 л").font(Typo.meta).foregroundStyle(Palette.ink2)
+                    Text("\(Num.dec(Double(waterMl) / 1000, 2)) из \(Num.trim(Double(day.waterGoalMl) / 1000)) л")
+                        .font(Typo.meta).foregroundStyle(Palette.ink2)
                 }
                 Spacer()
                 HStack(spacing: 4) {
-                    ForEach(0..<8, id: \.self) { i in
-                        Capsule().fill(i < water ? Palette.food : Palette.line).frame(width: 9, height: 22)
+                    ForEach(0..<glasses, id: \.self) { i in
+                        Capsule().fill(i < full ? Palette.food : Palette.line).frame(width: 9, height: 22)
                     }
                 }
                 Text("+250").font(Typo.number(14)).foregroundStyle(Palette.onInk)
@@ -118,6 +153,30 @@ struct FoodScreen: View {
             .background(Palette.paper, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
         }
         .buttonStyle(.plain)
+    }
+
+    // MARK: Products
+
+    /// The person's own products; "+" writes one serving to the meal of now.
+    @ViewBuilder private var products: some View {
+        if day.products.isEmpty {
+            EmptyBlock(text: "Своих продуктов пока нет. Их заводят на сайте, в разделе Еда.")
+        } else {
+            Card {
+                ForEach(Array(day.products.enumerated()), id: \.element.id) { i, item in
+                    Row(title: item.name, subtitle: productNote(item), first: i == 0) {
+                        PlusButton { withAnimation(.snappy) { model.add(item) } }
+                    }
+                }
+            }
+        }
+    }
+
+    /// "Простоквашино · 121 ккал / 100 г".
+    private func productNote(_ item: FoodItem) -> String {
+        let per = item.per == "100ml" ? "100 мл" : "100 г"
+        let kcal = "\(Num.int(Int(item.kcal.rounded()))) ккал / \(per)"
+        return item.brand.isEmpty ? kcal : item.brand + " · " + kcal
     }
 
     // MARK: Plan
@@ -167,11 +226,14 @@ struct FoodScreen: View {
     @ViewBuilder private var empty: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text("0").font(Typo.hero).foregroundStyle(Palette.ink)
-            Text("/ 2 000 ккал").font(Typo.number(17, .medium)).foregroundStyle(Palette.ink3)
+            Text(day.kcalTarget.map { "/ \(Num.int($0)) ккал" } ?? "ккал")
+                .font(Typo.number(17, .medium)).foregroundStyle(Palette.ink3)
         }
-        Progress(value: 0, tint: Palette.food, height: 4)
+        if day.kcalTarget != nil {
+            Progress(value: 0, tint: Palette.food, height: 4)
+        }
         EmptyBlock(text: "Сегодня еще ничего не записано. Скажи, что съел, или выбери из частого.",
-                   action: Sample.meal(at: shell.hour)) { shell.open(.food) }
+                   action: FoodModel.meal(at: shell.hour).title) { shell.open(.food) }
         waterRow
     }
 }

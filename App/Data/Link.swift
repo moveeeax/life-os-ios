@@ -124,6 +124,10 @@ enum Effect: Codable, Equatable, Sendable {
     case habitCheck(habit: String, date: String, on: Bool)
     /// An amount added to a habit's day (water).
     case habitAdd(habit: String, date: String, value: Double)
+    /// Water added to a day, in ml.
+    case water(date: String, ml: Int)
+    /// A diary entry written to a meal (breakfast, lunch, snack, dinner).
+    case foodEntry(date: String, meal: String, name: String, kcal: Double, proteinG: Double)
 }
 
 /// Writes made in the moment: shown at once by the screen that made them,

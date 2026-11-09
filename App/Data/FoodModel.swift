@@ -1,0 +1,242 @@
+import Foundation
+import Observation
+
+/// The Food screen: the day's diary by meal with its totals and targets,
+/// water in one tap, what is eaten often and the person's own products.
+///
+/// Sources (life-os-cpp/docs/openapi.yaml): GET food/day (totals, meals,
+/// targets), GET food/water (the day's water and its goal), GET food/recent
+/// (the chips "Часто ешь") and GET food/items (the "Продукты" list). Writes:
+/// POST food/water {date, add_ml} and POST food/entries {date, meal, item_id,
+/// grams}, through the outbox.
+@MainActor
+@Observable
+final class FoodModel {
+    /// One meal of the day, a row of the diary.
+    struct Meal: Identifiable, Equatable {
+        /// The API's key: breakfast, lunch, snack or dinner.
+        let id: String
+        let title: String
+        /// When its first entry was written, "8:40".
+        var time: String?
+        var kcal: Int?
+        /// The names of its entries, in order.
+        var names: [String] = []
+
+        /// "Омлет, хлеб, кофе": at most three names, then "и еще N".
+        var items: String? {
+            guard !names.isEmpty else { return nil }
+            let shown = names.prefix(3).joined(separator: ", ")
+            return names.count > 3 ? "\(shown) и еще \(names.count - 3)" : shown
+        }
+    }
+
+    /// Everything the screen draws, for one day.
+    struct Snapshot {
+        var kcal: Double = 0
+        var kcalTarget: Int?
+        var protein: Double = 0
+        var fat: Double = 0
+        var carbs: Double = 0
+        var proteinTarget: Int?
+        var fatTarget: Int?
+        var carbsTarget: Int?
+        /// Always four, in the order of the day: Завтрак, Обед, Перекус, Ужин.
+        var meals: [Meal] = FoodModel.order.map { Meal(id: $0.key, title: $0.title) }
+        var waterMl = 0
+        var waterGoalMl = 2000
+        var frequent: [FoodItem] = []
+        var products: [FoodItem] = []
+        var entries = 0
+
+        /// Nothing written on the day yet.
+        var empty: Bool { entries == 0 }
+    }
+
+    private(set) var phase: Phase = .loading
+    private(set) var day = Snapshot()
+
+    private let demo: Bool
+    private let link = Link.shared
+    private var ticket = UUID()
+    /// The day as the server gave it, before the outbox is laid over.
+    private var served = Snapshot()
+    private var servedDate = ""
+
+    init(demo: Bool) {
+        self.demo = demo
+        if demo {
+            served = .demo
+            servedDate = Snapshot.demoDate
+            day = .demo
+            phase = .shown
+        }
+    }
+
+    var date: String { demo ? Snapshot.demoDate : Day.string() }
+
+    func reload() async {
+        guard !demo else { return }
+        let ticket = UUID()
+        self.ticket = ticket
+        let date = self.date
+        let q = ["date": date, "tz": Day.zone]
+
+        async let food: FoodDay? = fetch("food/day", q)
+        async let water: FoodWater? = fetch("food/water", q)
+        async let recent: [FoodItem]? = fetch("food/recent")
+        async let items: [FoodItem]? = fetch("food/items", ["limit": "50"])
+        let (f, w, r, i) = await (food, water, recent, items)
+        guard ticket == self.ticket else { return }
+
+        let nothing = f == nil && w == nil && r == nil && i == nil
+        if nothing && phase == .loading && link.offline { return }
+
+        var s = Snapshot()
+        if let f {
+            s.kcal = f.totals.kcal
+            s.protein = f.totals.proteinG
+            s.fat = f.totals.fatG
+            s.carbs = f.totals.carbsG
+            s.kcalTarget = f.targets?.kcal
+            s.proteinTarget = f.targets?.proteinG
+            s.fatTarget = f.targets?.fatG
+            s.carbsTarget = f.targets?.carbsG
+            s.entries = f.totals.entries
+            s.meals = Self.rows(f)
+            s.waterMl = f.waterMl ?? 0
+        }
+        if let w {
+            s.waterMl = w.ml
+            s.waterGoalMl = w.goalMl
+        }
+        s.frequent = Array((r ?? []).prefix(8))
+        s.products = i ?? []
+
+        served = s
+        servedDate = date
+        day = overlaid()
+        phase = .shown
+    }
+
+    /// A glass of water, 250 ml, on the day shown.
+    func addWater() {
+        let effect = Effect.water(date: servedDate, ml: 250)
+        write(Write("POST", "food/water", json: ["date": servedDate, "add_ml": 250], effect: effect), effect)
+    }
+
+    /// One serving of a product (its first serving, else 100 g) to the meal
+    /// the time of day asks for.
+    func add(_ item: FoodItem) {
+        let grams = item.servings.first?.grams ?? 100
+        let meal = Self.meal(at: Day.calendar.component(.hour, from: .now)).key
+        let effect = Effect.foodEntry(date: servedDate, meal: meal, name: item.name,
+                                      kcal: item.kcal * grams / 100, proteinG: item.proteinG * grams / 100)
+        let json: [String: Any] = ["date": servedDate, "meal": meal, "item_id": item.id, "grams": grams]
+        write(Write("POST", "food/entries", json: json, effect: effect), effect)
+    }
+
+    /// Shown at once; the write waits in the outbox. The example day takes
+    /// the tap on screen only.
+    private func write(_ w: Write, _ effect: Effect) {
+        guard phase == .shown else { return }
+        if demo {
+            Self.apply([effect], to: &served, date: servedDate)
+            day = served
+            return
+        }
+        link.outbox.send(w)
+        day = overlaid()
+    }
+
+    private func overlaid() -> Snapshot {
+        var s = served
+        Self.apply(link.outbox.effects, to: &s, date: servedDate)
+        return s
+    }
+
+    private func fetch<T: Decodable & Sendable>(_ path: String, _ q: [String: String] = [:]) async -> T? {
+        try? await link.get(path, q)
+    }
+
+    // MARK: Building the day
+
+    /// The meals by the clock, with their API keys.
+    nonisolated static let order: [(key: String, title: String)] = [
+        ("breakfast", "Завтрак"), ("lunch", "Обед"), ("snack", "Перекус"), ("dinner", "Ужин"),
+    ]
+
+    /// The meal the time of day asks for: 5–10 breakfast, 11–15 lunch,
+    /// 16–17 a snack, else dinner.
+    nonisolated static func meal(at hour: Int) -> (key: String, title: String) {
+        switch hour {
+        case 5..<11: order[0]
+        case 11..<16: order[1]
+        case 16..<18: order[2]
+        default: order[3]
+        }
+    }
+
+    /// The four rows of the diary: the time of the first entry, the sum of
+    /// kcal and the names.
+    nonisolated static func rows(_ day: FoodDay) -> [Meal] {
+        let m = day.meals
+        let byKey = ["breakfast": m.breakfast, "lunch": m.lunch, "snack": m.snack, "dinner": m.dinner]
+        return order.map { key, title in
+            let entries = byKey[key] ?? []
+            guard !entries.isEmpty else { return Meal(id: key, title: title) }
+            let first = entries.compactMap { Day.moment($0.loggedAt) }.min()
+            let kcal = entries.reduce(0) { $0 + $1.kcal }
+            return Meal(id: key, title: title, time: first.map(Day.clock),
+                        kcal: Int(kcal.rounded()), names: entries.map(\.name))
+        }
+    }
+
+    /// The writes still in the outbox laid over the served day: only those
+    /// of `date` count.
+    nonisolated static func apply(_ effects: [Effect], to s: inout Snapshot, date: String) {
+        for effect in effects {
+            switch effect {
+            case let .water(d, ml) where d == date:
+                s.waterMl = max(0, s.waterMl + ml)
+            case let .foodEntry(d, meal, name, kcal, protein) where d == date:
+                s.kcal += kcal
+                s.protein += protein
+                s.entries += 1
+                guard let i = s.meals.firstIndex(where: { $0.id == meal }) else { continue }
+                s.meals[i].kcal = (s.meals[i].kcal ?? 0) + Int(kcal.rounded())
+                s.meals[i].names.append(name)
+            default:
+                continue
+            }
+        }
+    }
+}
+
+extension FoodModel.Snapshot {
+    /// The day the design was drawn on: Monday, 9 November, in Almaty.
+    nonisolated static let demoDate = "2026-11-09"
+
+    /// Shown with the -demo launch argument (tools/shots.sh).
+    static let demo: Self = {
+        func item(_ id: String, _ name: String, _ kcal: Double, _ protein: Double, _ grams: Double) -> FoodItem {
+            FoodItem(id: id, name: name, brand: "", per: "100g", kcal: kcal, proteinG: protein, fatG: 0, carbsG: 0,
+                     servings: [.init(label: "порция", grams: grams)])
+        }
+        let frequent = [
+            item("1", "Капучино", 40, 2, 250), item("2", "Творог 5%", 121, 17, 180),
+            item("3", "Банан", 89, 1, 120), item("4", "Курица гриль", 190, 29, 150),
+            item("5", "Гречка", 110, 4, 200), item("6", "Яблоко", 52, 0.3, 150),
+        ]
+        return Self(
+            kcal: 1240, kcalTarget: 2000, protein: 58, fat: 44, carbs: 142,
+            proteinTarget: 120, fatTarget: 70, carbsTarget: 220,
+            meals: [
+                .init(id: "breakfast", title: "Завтрак", time: "8:40", kcal: 520, names: ["Омлет", "хлеб", "кофе"]),
+                .init(id: "lunch", title: "Обед", time: "13:15", kcal: 720, names: ["Плов", "салат"]),
+                .init(id: "snack", title: "Перекус"),
+                .init(id: "dinner", title: "Ужин"),
+            ],
+            waterMl: 1250, waterGoalMl: 2000, frequent: frequent, products: frequent, entries: 5)
+    }()
+}

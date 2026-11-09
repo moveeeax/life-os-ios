@@ -3,23 +3,6 @@ import SwiftUI
 /// Example data for the design: a Monday, 9 November, in Almaty. Nothing here
 /// comes from the API yet.
 enum Sample {
-    struct Meal: Identifiable {
-        let id = UUID()
-        let title: String
-        let time: String?
-        let kcal: Int?
-        let items: String?
-    }
-
-    static let meals: [Meal] = [
-        .init(title: "Завтрак", time: "8:40", kcal: 520, items: "Омлет, хлеб, кофе"),
-        .init(title: "Обед", time: "13:15", kcal: 720, items: "Плов, салат"),
-        .init(title: "Перекус", time: nil, kcal: nil, items: nil),
-        .init(title: "Ужин", time: nil, kcal: nil, items: nil),
-    ]
-
-    static let frequent = ["Капучино", "Творог 5%", "Банан", "Курица гриль", "Гречка", "Яблоко"]
-
     struct PlanDay: Identifiable {
         let id = UUID()
         let day: String
@@ -106,14 +89,4 @@ enum Sample {
     static let weight: [Double] = [82.4, 82.1, 82.3, 81.8, 81.9, 81.6, 81.4]
     static let steps: [Double] = [6200, 9100, 4300, 11200, 8700, 7600, 3900]
     static let pulse: [Double] = [61, 60, 62, 59, 58, 59, 58]
-
-    /// The meal the time of day asks for.
-    static func meal(at hour: Int) -> String {
-        switch hour {
-        case 5..<11: "Завтрак"
-        case 11..<16: "Обед"
-        case 16..<18: "Перекус"
-        default: "Ужин"
-        }
-    }
 }
