@@ -26,10 +26,12 @@ struct Proposal: Identifiable {
 /// The input sheet: the phrase, the kind, what the parse proposes, what was
 /// written and how to take it back.
 ///
-/// "Сам пойму" sends the phrase to the three server parses at once (food,
-/// money, tasks); a kind chosen by a chip runs its own parse only; water, a
-/// set and tape measurements are read here (see `Parse`). Writing is in
-/// SheetSave.swift.
+/// "Сам пойму" sends the phrase to the unified server parse (food, money,
+/// tasks, water in one job; the three module parses on an older server); a
+/// kind chosen by a chip runs its own parse only; water, a set and tape
+/// measurements are read here (see `Parse`). Without network a phrase for
+/// the server waits in the outbox as a parse that applies its own rows, when
+/// the server can. Writing is in SheetSave.swift.
 @MainActor
 @Observable
 final class SheetModel {
@@ -156,8 +158,10 @@ final class SheetModel {
             if let m = p.money { addMoney(m) }
             addFood(p.food)
             if let t = p.tasks { addTasks(t) }
+            if let ml = p.water { addWater(ml) }
+            if rows.isEmpty && p.offline && queue(phrase, kind: .auto, date: date) { return }
             // Nothing came and every parse failed: say why, not "not understood".
-            if rows.isEmpty && p.problems.count == 3 { why = p.problems.first }
+            if rows.isEmpty && p.failed { why = p.problems.first }
         case .food:
             do {
                 let lines = try await parse.food(phrase, meal: meal.key, date: shell.food.date)
@@ -170,12 +174,16 @@ final class SheetModel {
                 await accounts?.value
                 guard ticket == self.ticket else { return }
                 addMoney(job)
+            } catch LifeOS.Failure.transport where queue(phrase, kind: .spend, date: date) {
+                return
             } catch { why = Parse.words(error) }
         case .task:
             do {
                 let job = try await parse.task(phrase, date: date)
                 guard ticket == self.ticket else { return }
                 addTasks(job)
+            } catch LifeOS.Failure.transport where queue(phrase, kind: .task, date: date) {
+                return
             } catch { why = Parse.words(error) }
         case .water:
             if let ml = Parse.water(phrase) { addWater(ml) }
@@ -204,6 +212,52 @@ final class SheetModel {
         } else {
             mode = .parsed
         }
+    }
+
+    /// No network: the phrase waits in the outbox as a parse that applies its
+    /// own rows (`apply: true`), when the server's parses can. False when they
+    /// cannot, and the sheet says the network is needed.
+    private func queue(_ phrase: String, kind: Kind, date: String) -> Bool {
+        guard let write = Self.queued(phrase, kind: kind, date: date, meal: meal.key, foodDate: shell.food.date,
+                                      account: Self.queueAccount(shell.money.accounts)),
+              Parse.applies else { return false }
+        shell.link.outbox.send(write)
+        if kind == .task { onSaved?() }
+        rows = []
+        problem = nil
+        saved = ("Отправится, когда будет сеть", "Сервер сам разберет и запишет: «\(phrase)»")
+        canUndo = false
+        undos = []
+        mode = .saved
+        return true
+    }
+
+    /// The parse to queue for a kind: POST parse for "Сам пойму", the
+    /// module's own for a spend or a task; nil for kinds read here.
+    nonisolated static func queued(_ phrase: String, kind: Kind, date: String, meal: String, foodDate: String,
+                                   account: String?) -> Write? {
+        switch kind {
+        case .auto:
+            var json: [String: Any] = ["text": phrase, "meal": meal, "date": foodDate, "tz": Day.zone, "apply": true]
+            if let account { json["account_id"] = account }
+            return Write("POST", "parse", json: json)
+        case .spend:
+            var json: [String: Any] = ["text": phrase, "hint_date": date, "apply": true]
+            if let account { json["account_id"] = account }
+            return Write("POST", "money/parse", query: ["tz": Day.zone], json: json)
+        case .task:
+            return Write("POST", "tasks/parse", query: ["tz": Day.zone],
+                         json: ["text": phrase, "hint_date": date, "apply": true])
+        default:
+            return nil
+        }
+    }
+
+    /// The account a queued spend goes on: the only open one, else none and
+    /// the server picks by the parse (or leaves it pending in the inbox).
+    nonisolated static func queueAccount(_ accounts: [MoneyAccount]) -> String? {
+        let open = accounts.filter { !$0.archived }
+        return open.count == 1 ? open[0].id : nil
     }
 
     /// A chip or a suggested kind: the phrase is parsed again as that kind.

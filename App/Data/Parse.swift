@@ -5,9 +5,11 @@ import Foundation
 /// failed, or `deadline` passes), a set, water and tape measurements here.
 ///
 /// `call` is the way to the API, injected so tests never reach the network.
-/// The server keeps at most three open parses per person (429
-/// too_many_parses): `all` sends the three at once, so it is for "Сам пойму"
-/// only; a kind chosen by a chip runs its own parse alone.
+/// "Сам пойму" (`all`) is one job of the unified parse (POST parse), which
+/// reads food, spends, tasks and water from the phrase at once. A server
+/// without that route (404) gets the three module parses at once instead;
+/// each module keeps at most three open parses per person (429
+/// too_many_parses). A kind chosen by a chip runs its own parse alone.
 @MainActor
 struct Parse {
     typealias Call = @MainActor (_ method: String, _ path: String, _ query: [String: String], _ body: Data?)
@@ -28,7 +30,20 @@ struct Parse {
         var food: [FoodParseLine] = []
         var money: (id: String, lines: [MoneyParseLine])?
         var tasks: (id: String, lines: [TaskParseLine])?
+        var water: Int?
         var problems: [String] = []
+        /// No part came back: the sheet says why.
+        var failed = false
+        /// A part failed for lack of network.
+        var offline = false
+    }
+
+    /// The server's parses apply their own rows (`apply: true`), so a phrase
+    /// typed without network can wait in the outbox. Learned from the jobs
+    /// the server answers with; kept on the device.
+    static var applies: Bool {
+        get { UserDefaults.standard.bool(forKey: "parse-applies") }
+        set { UserDefaults.standard.set(newValue, forKey: "parse-applies") }
     }
 
     var call: Call = { try await LifeOS.shared.call($0, $1, query: $2, body: $3) }
@@ -61,16 +76,46 @@ struct Parse {
         return (job.id, job.result ?? [])
     }
 
-    /// The three at once; one failing does not drop the others.
+    /// POST parse {text, meal, date, tz}: every kind of the phrase in one job;
+    /// on a server without the route, the three module parses at once.
     func all(_ text: String, meal: String, date: String) async -> Parsed {
+        do {
+            let job = try await run("parse", query: [:],
+                                    json: ["text": text, "meal": meal, "date": date, "tz": Day.zone],
+                                    as: UnifiedParseJob.self)
+            return Self.parsed(job)
+        } catch LifeOS.Failure.api(404, _, _) {
+            return await three(text, meal: meal, date: date)
+        } catch {
+            var out = Parsed(problems: [Self.words(error)], failed: true)
+            if case LifeOS.Failure.transport = error { out.offline = true }
+            return out
+        }
+    }
+
+    /// The rows of a unified job as the sheet takes them.
+    nonisolated static func parsed(_ job: UnifiedParseJob) -> Parsed {
+        guard let r = job.result else { return Parsed(failed: true) }
+        var out = Parsed(food: r.food, water: r.water?.ml)
+        if let id = r.jobs.money, !r.money.isEmpty { out.money = (id, r.money) }
+        if let id = r.jobs.tasks, !r.tasks.isEmpty { out.tasks = (id, r.tasks) }
+        return out
+    }
+
+    /// The three at once; one failing does not drop the others.
+    private func three(_ text: String, meal: String, date: String) async -> Parsed {
         // Child tasks, so the sheet's cancel reaches the three polls.
         async let f = Self.caught { try await self.food(text, meal: meal, date: date) }
         async let m = Self.caught { try await self.money(text, date: date) }
         async let t = Self.caught { try await self.task(text, date: date) }
         var out = Parsed()
-        switch await f { case let .success(v): out.food = v; case let .failure(e): out.problems.append(Self.words(e)) }
-        switch await m { case let .success(v): out.money = v; case let .failure(e): out.problems.append(Self.words(e)) }
-        switch await t { case let .success(v): out.tasks = v; case let .failure(e): out.problems.append(Self.words(e)) }
+        var errors: [Error] = []
+        switch await f { case let .success(v): out.food = v; case let .failure(e): errors.append(e) }
+        switch await m { case let .success(v): out.money = v; case let .failure(e): errors.append(e) }
+        switch await t { case let .success(v): out.tasks = v; case let .failure(e): errors.append(e) }
+        out.problems = errors.map(Self.words)
+        out.failed = errors.count == 3
+        out.offline = errors.contains { if case LifeOS.Failure.transport = $0 { true } else { false } }
         return out
     }
 
@@ -79,7 +124,7 @@ struct Parse {
         do { return .success(try await work()) } catch { return .failure(error) }
     }
 
-    private func run<J: ParseJob>(_ path: String, query: [String: String], json: [String: Any],
+    private func run<J: JobState>(_ path: String, query: [String: String], json: [String: Any],
                                   as: J.Type) async throws -> J {
         let start = ContinuousClock.now
         do {
@@ -87,6 +132,7 @@ struct Parse {
             let queued = try Wire.decode(Queued.self, from: try await call("POST", path, query, body))
             while true {
                 let job = try Wire.decode(J.self, from: try await call("GET", "\(path)/\(queued.id)", [:], nil))
+                if job.apply != nil, !Self.applies { Self.applies = true }
                 switch job.status {
                 case "done": return job
                 case "failed": throw Failure.failed(job.error ?? "failed")

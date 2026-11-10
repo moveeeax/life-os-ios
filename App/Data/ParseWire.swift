@@ -16,13 +16,24 @@ struct Created: Decodable, Sendable {
     let id: String
 }
 
-/// A parse job of any section: its state and its lines when done.
-protocol ParseJob: Decodable, Sendable {
-    associatedtype Line: Decodable & Sendable
+/// A job of the server's parse queue: its state.
+protocol JobState: Decodable, Sendable {
     var id: String { get }
     var status: String { get }
-    var result: [Line]? { get }
     var error: String? { get }
+    /// Present (true or false) on a server whose parses can apply their own
+    /// rows (life-os-cpp feat/parse-unified-apply); nil before.
+    var apply: Bool? { get }
+}
+
+extension JobState {
+    var apply: Bool? { nil }
+}
+
+/// A parse job of one section: its state and its lines when done.
+protocol ParseJob: JobState {
+    associatedtype Line: Decodable & Sendable
+    var result: [Line]? { get }
 }
 
 // MARK: GET food/parse/{id} (schemas FoodParseJob, FoodParseLine)
@@ -73,6 +84,7 @@ struct MoneyParseJob: ParseJob {
     let status: String
     let result: [MoneyParseLine]?
     let error: String?
+    let apply: Bool?
 }
 
 // MARK: GET tasks/parse/{id} (schemas TaskParseJob, TaskParseLine)
@@ -93,4 +105,31 @@ struct TaskParseJob: ParseJob {
     let status: String
     let result: [TaskParseLine]?
     let error: String?
+    let apply: Bool?
+}
+
+// MARK: GET parse/{id} (schema UnifiedParseJob)
+
+/// One phrase to the rows of every kind it holds, in one job: each kind in
+/// the format of its module's own parse, and filed as a finished job of that
+/// module (`jobs`), whose accept route takes the rows.
+struct UnifiedParseJob: JobState {
+    struct Rows: Decodable, Sendable {
+        struct Water: Decodable, Sendable { let ml: Int }
+        struct Jobs: Decodable, Sendable {
+            let food: String?
+            let money: String?
+            let tasks: String?
+        }
+        let food: [FoodParseLine]
+        let money: [MoneyParseLine]
+        let tasks: [TaskParseLine]
+        let water: Water?
+        let jobs: Jobs
+    }
+    let id: String
+    let status: String
+    let result: Rows?
+    let error: String?
+    let apply: Bool?
 }

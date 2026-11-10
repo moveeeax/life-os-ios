@@ -107,6 +107,8 @@ struct ParseTests {
 
     @Test func oneFailingDoesNotDropTheOthers() async {
         let p = Parse(call: { m, path, _, _ in
+            // A server before the unified parse.
+            if path == "parse" { throw LifeOS.Failure.api(status: 404, code: "not_found", message: "") }
             if path.hasPrefix("money") { throw LifeOS.Failure.api(status: 429, code: "too_many_parses", message: "") }
             if path.hasPrefix("tasks") { return m == "POST" ? queuedJSON : runningJSON }
             return m == "POST" ? queuedJSON : doneFoodJSON
@@ -122,5 +124,57 @@ struct ParseTests {
         let f = Words.parseFailure(.set, text: "вчера 3 подхода по")
         #expect(f.title == "Не понял, что записать")
         #expect(f.hint == "Похоже на подходы, но нет упражнения и веса. Допиши «присед 80 на 8» или выбери тип выше.")
+    }
+
+    /// "Сам пойму" is one unified job; its rows come per kind with the module
+    /// jobs that accept them, and a job that says `apply` teaches the device
+    /// that the server applies parses itself.
+    @Test func unifiedParse() async {
+        Parse.applies = false
+        let done = Data("""
+        {"data": {"id": "u1", "status": "done", "text": "кофе 1200, вода 300", "meal": "lunch", "date": "2026-11-10",
+          "apply": false, "account_id": null, "applied": null, "error": null, "model": "m",
+          "prompt_tokens": 1, "completion_tokens": 1, "created_at": "x", "finished_at": "y",
+          "result": {"food": [], "money": [{"type": "expense", "date": "2026-11-10", "time": null, "account_id": null,
+            "amount": 1200, "merchant": "", "name": "Кофе", "category_id": null, "receipt_amount": null,
+            "receipt_currency": null, "fx_note": null, "note": null, "confidence": 0.9}],
+            "tasks": [], "water": {"ml": 300}, "jobs": {"food": null, "money": "m1", "tasks": null}, "errors": {}}}}
+        """.utf8)
+        var paths: [String] = []
+        let p = Parse(call: { m, path, _, _ in
+            paths.append("\(m) \(path)")
+            return m == "POST" ? queuedJSON : done
+        }, poll: .milliseconds(1))
+        let all = await p.all("кофе 1200, вода 300", meal: "lunch", date: "2026-11-10")
+        #expect(paths == ["POST parse", "GET parse/j1"])
+        #expect(all.money?.id == "m1")
+        #expect(all.money?.lines.first?.amount == 1200)
+        #expect(all.tasks == nil)
+        #expect(all.water == 300)
+        #expect(!all.failed)
+        #expect(Parse.applies)
+        Parse.applies = false
+    }
+
+    @Test func unifiedOffline() async {
+        let p = Parse(call: { _, _, _, _ in throw LifeOS.Failure.transport(URLError(.notConnectedToInternet)) })
+        let all = await p.all("кофе", meal: "snack", date: "2026-11-10")
+        #expect(all.failed && all.offline)
+    }
+
+    /// Without network the phrase waits as a parse that applies itself.
+    @Test func queuedParses() throws {
+        let auto = try #require(SheetModel.queued("кофе 1200", kind: .auto, date: "2026-11-10", meal: "lunch",
+                                                  foodDate: "2026-11-10", account: "a1"))
+        #expect(auto.method == "POST" && auto.path == "parse")
+        let body = try #require(try JSONSerialization.jsonObject(with: auto.body ?? Data()) as? [String: Any])
+        #expect(body["apply"] as? Bool == true)
+        #expect(body["account_id"] as? String == "a1")
+        #expect(body["meal"] as? String == "lunch")
+        let spend = try #require(SheetModel.queued("такси 1600", kind: .spend, date: "2026-11-10", meal: "lunch",
+                                                   foodDate: "2026-11-10", account: nil))
+        #expect(spend.path == "money/parse" && spend.query["tz"] != nil)
+        #expect(SheetModel.queued("стакан", kind: .water, date: "d", meal: "m", foodDate: "d", account: nil) == nil)
+        #expect(SheetModel.queued("x", kind: .task, date: "d", meal: "m", foodDate: "d", account: nil)?.path == "tasks/parse")
     }
 }
