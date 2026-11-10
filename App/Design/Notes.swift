@@ -33,6 +33,10 @@ struct NotesScreen: View {
             }
         }
         .task { await model.reload() }
+        .onAppear {
+            if let t = shell.notesTopic, let i = topics.firstIndex(of: t) { topic = i }
+            shell.notesTopic = nil
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -81,7 +85,7 @@ struct NotesScreen: View {
         case "journal": "Дневник"
         case "idea": "Идеи"
         case "leetcode": "LeetCode"
-        case "books": "Книги"
+        case "books", "book": "Книги"
         case "goals": "Цели"
         case "work": "Работа"
         case "knowledge": "Знания"

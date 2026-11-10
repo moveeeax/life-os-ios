@@ -232,6 +232,10 @@ enum Effect: Codable, Equatable, Sendable {
     case dealStage(id: String, stage: String)
     /// A next step of a deal: a task with its deal_id.
     case dealStep(deal: String, tempId: String, title: String)
+    /// A project or a course moved to another status.
+    case projectStatus(id: String, status: String)
+    /// A step of a project or a course: a task with its project_id.
+    case projectStep(project: String, tempId: String, title: String, area: String)
 }
 
 /// Writes made in the moment: shown at once by the screen that made them,

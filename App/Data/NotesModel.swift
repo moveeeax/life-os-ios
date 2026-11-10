@@ -173,6 +173,6 @@ extension NotesModel {
                  topic: "idea", tags: [], date: "2026-11-05", createdAt: "2026-11-05T12:00:00Z", updatedAt: "2026-11-05T12:00:00Z"),
         NoteItem(id: "d4", title: "Конспект: Designing Data-Intensive Applications, гл. 5", summary: "",
                  body: "Репликация: лидер и последователи, задержка реплик, чтение своих записей.",
-                 topic: "books", tags: [], date: "2026-11-02", createdAt: "2026-11-02T21:00:00Z", updatedAt: "2026-11-02T21:00:00Z"),
+                 topic: "book", tags: [], date: "2026-11-02", createdAt: "2026-11-02T21:00:00Z", updatedAt: "2026-11-02T21:00:00Z"),
     ]
 }

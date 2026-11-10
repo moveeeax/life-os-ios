@@ -23,6 +23,8 @@ shots=(
   menu          "-tab today -menu 1 -still 1 -wants 1"
   tasks         "-place tasks"
   goals         "-place goals"
+  projects      "-place projects"
+  learning      "-place learning"
   travel        "-place travel"
   freelance     "-place freelance"
   freelance-entry "-place freelance -entry 1"
