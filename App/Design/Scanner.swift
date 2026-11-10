@@ -93,7 +93,18 @@ private final class ScanHost: UIViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        do { try scanner.startScanning() } catch { failed() }
+        // A second appearance (a sheet over it went away) finds it running.
+        guard !scanner.isScanning else { return }
+        do {
+            try scanner.startScanning()
+        } catch {
+            // The camera may still be held by the view leaving: once more,
+            // a moment later, before falling back to typing the code.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                guard let self, !self.scanner.isScanning else { return }
+                do { try self.scanner.startScanning() } catch { self.failed() }
+            }
+        }
     }
 
     override func viewWillDisappear(_ animated: Bool) {

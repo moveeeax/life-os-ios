@@ -14,8 +14,13 @@ import Observation
 @MainActor
 @Observable
 final class BodyModel {
-    /// There is no steps goal in the API.
+    /// The steps goal when no habit follows the steps (the API has no
+    /// goal of its own for them).
     nonisolated static let stepsGoal = 8000
+    /// The goal of the habit on fitness:steps, when there is one.
+    private(set) var stepsHabitGoal: Int?
+    /// The steps goal shown: the habit's, else the default.
+    var stepsTarget: Int { stepsHabitGoal ?? Self.stepsGoal }
 
     /// The readiness to train, in words.
     struct Readiness: Equatable {
@@ -131,7 +136,9 @@ final class BodyModel {
         async let sessions: [WorkoutSessionSummary]? = fetch("workout/sessions", ["limit": "20"])
         async let active: WorkoutActive?? = fetch("workout/sessions/active")
         async let readiness: WorkoutReadiness? = fetch("workout/readiness")
+        async let habits: [HabitItem]? = fetch("habits", ["tz": Day.zone])
         let (su, sl, bo, ta) = await (summary, sleep, body, tape)
+        if let h = await habits { stepsHabitGoal = Self.stepsGoal(h) }
         let (ro, se, ac, re) = await (routines, sessions, active, readiness)
         guard ticket == self.ticket else { return }
 
@@ -145,6 +152,12 @@ final class BodyModel {
                              routines: ro ?? [], sessions: se ?? [], active: (ac ?? nil)?.id,
                              readiness: re, now: now)
         phase = .shown
+    }
+
+    /// The goal of the first active habit that counts steps "at least".
+    nonisolated static func stepsGoal(_ habits: [HabitItem]) -> Int? {
+        habits.first { $0.source == "fitness:steps" && $0.archivedAt == nil && $0.direction != "at_most" }
+            .flatMap(\.goal).map { Int($0.rounded()) }
     }
 
     private func fetch<T: Decodable & Sendable>(_ path: String, _ q: [String: String] = [:]) async -> T? {

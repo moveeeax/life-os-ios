@@ -345,7 +345,16 @@ struct BlockTitle: View {
             Spacer()
             if let trailing {
                 let text = Text(trailing).font(Typo.meta).foregroundStyle(Palette.ink2)
-                if let action { Button(action: action) { text }.buttonStyle(.plain) } else { text }
+                if let action {
+                    // 44 pt to hit, the line's height kept: the padding is taken back outside.
+                    Button(action: action) {
+                        text.padding(.vertical, 14).padding(.leading, 16).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.vertical, -14).padding(.leading, -16)
+                } else {
+                    text
+                }
             }
         }
         .padding(.top, Space.s)

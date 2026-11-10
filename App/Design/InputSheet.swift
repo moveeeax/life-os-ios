@@ -36,7 +36,10 @@ struct InputSheet: View {
         .padding(.horizontal, Space.edge)
         .padding(.top, Space.block)
         .onAppear { if model.mode == .empty { focus = true } }
-        .onDisappear { dictation.stop() }
+        .onDisappear {
+            dictation.stop()
+            model.stop()
+        }
         .onChange(of: dictation.text) { _, heard in
             if !heard.isEmpty { model.text = heard }
         }
@@ -44,7 +47,7 @@ struct InputSheet: View {
 
     private func submit() {
         focus = false
-        Task { await model.submit() }
+        model.start()
     }
 
     private var field: some View {

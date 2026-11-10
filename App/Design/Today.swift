@@ -124,6 +124,15 @@ struct TodayScreen: View {
     /// Averages of the week, what it cost, and the habits by days done: to
     /// look at, nothing to tap.
     @ViewBuilder private var week: some View {
+        if model.week == nil && !shell.demo {
+            // The week's first opening: its numbers are on their way.
+            Placeholder(height: 120); Placeholder(height: 80)
+        } else {
+            weekReady
+        }
+    }
+
+    @ViewBuilder private var weekReady: some View {
         let w = model.week ?? .init()
         Ledger {
             if let kcal = w.kcalPerDay {

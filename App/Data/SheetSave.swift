@@ -203,6 +203,8 @@ extension SheetModel {
                     _ = try await parse.call(method, path, [:], nil)
                 } catch LifeOS.Failure.transport {
                     Link.shared.outbox.send(Write(method, path))
+                } catch LifeOS.Failure.api(404, _, _) where method == "DELETE" {
+                    // Already gone (taken back elsewhere): nothing left to undo.
                 } catch {
                     left.append(u)
                     failure = failure ?? Parse.words(error)

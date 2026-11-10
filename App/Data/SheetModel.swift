@@ -106,6 +106,25 @@ final class SheetModel {
 
     // MARK: Parsing
 
+    /// The parse under way, kept to be cancelled when the sheet closes.
+    @ObservationIgnored private var running: Task<Void, Never>?
+
+    /// Parses the phrase in the background; a new one replaces the last.
+    func start() {
+        running?.cancel()
+        running = Task { await submit() }
+    }
+
+    /// The sheet is gone: its parse stops polling the server.
+    func stop() {
+        running?.cancel()
+        running = nil
+        if mode == .parsing {
+            ticket = UUID()
+            mode = .empty
+        }
+    }
+
     func submit() async {
         let phrase = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // One parse at a time: a second would race the first for the rows.
@@ -185,7 +204,7 @@ final class SheetModel {
     func choose(_ k: Kind) {
         kind = k
         guard !text.trimmingCharacters(in: .whitespaces).isEmpty, mode == .parsed || mode == .error else { return }
-        Task { await submit() }
+        start()
     }
 
     /// The microphone could not start.

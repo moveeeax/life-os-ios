@@ -53,11 +53,12 @@ struct BodyScreen: View {
 
         if let cue = shell.cue(for: .body) { AniCueLine(cue: cue) }
 
-        if !w.bandEmpty {
+        // Scales without a band still have a weight to show.
+        if !w.bandEmpty || w.weight != nil {
             Grid(horizontalSpacing: Space.l, verticalSpacing: Space.l) {
                 GridRow {
                     metric(w.weight.map { Num.dec($0) } ?? "—", "кг", weightCaption, w.weight7)
-                    metric(w.steps.map(Num.int) ?? "—", "", "шагов · цель " + plain(Num.int(BodyModel.stepsGoal)),
+                    metric(w.steps.map(Num.int) ?? "—", "", "шагов · цель " + plain(Num.int(shell.body.stepsTarget)),
                            w.steps7, bars: true)
                 }
                 GridRow {

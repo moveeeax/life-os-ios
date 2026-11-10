@@ -24,3 +24,11 @@ import Testing
                 == "Other")
     }
 }
+
+@MainActor struct StepsGoalTests {
+    @Test func fromTheStepsHabit() {
+        #expect(BodyModel.stepsGoal(HabitsSetup.demoHabits) == 10_000)
+        let none = HabitsSetup.demoHabits.filter { $0.source == "manual" }
+        #expect(BodyModel.stepsGoal(none) == nil)
+    }
+}

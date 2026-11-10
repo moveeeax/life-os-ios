@@ -63,14 +63,20 @@ struct Parse {
 
     /// The three at once; one failing does not drop the others.
     func all(_ text: String, meal: String, date: String) async -> Parsed {
-        let f = Task { try await self.food(text, meal: meal, date: date) }
-        let m = Task { try await self.money(text, date: date) }
-        let t = Task { try await self.task(text, date: date) }
+        // Child tasks, so the sheet's cancel reaches the three polls.
+        async let f = Self.caught { try await self.food(text, meal: meal, date: date) }
+        async let m = Self.caught { try await self.money(text, date: date) }
+        async let t = Self.caught { try await self.task(text, date: date) }
         var out = Parsed()
-        do { out.food = try await f.value } catch { out.problems.append(Self.words(error)) }
-        do { out.money = try await m.value } catch { out.problems.append(Self.words(error)) }
-        do { out.tasks = try await t.value } catch { out.problems.append(Self.words(error)) }
+        switch await f { case let .success(v): out.food = v; case let .failure(e): out.problems.append(Self.words(e)) }
+        switch await m { case let .success(v): out.money = v; case let .failure(e): out.problems.append(Self.words(e)) }
+        switch await t { case let .success(v): out.tasks = v; case let .failure(e): out.problems.append(Self.words(e)) }
         return out
+    }
+
+    /// An async throwing call as a result, to await three of them apart.
+    private static func caught<T>(_ work: () async throws -> T) async -> Result<T, Error> {
+        do { return .success(try await work()) } catch { return .failure(error) }
     }
 
     private func run<J: ParseJob>(_ path: String, query: [String: String], json: [String: Any],

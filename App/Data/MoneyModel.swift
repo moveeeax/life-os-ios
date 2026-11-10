@@ -151,8 +151,10 @@ final class MoneyModel {
 
         async let report: MoneyReport? = fetch("money/reports/period",
                                                ["kind": "month", "date": today, "tz": Day.zone])
-        async let categories: [MoneyCategory]? = fetch("money/categories")
-        async let accounts: [MoneyAccount]? = fetch("money/accounts")
+        // Archived ones too: rows of the month still name them; the pickers
+        // leave them out (openAccounts, the budget and transfer sheets).
+        async let categories: [MoneyCategory]? = fetch("money/categories", ["archived": "true"])
+        async let accounts: [MoneyAccount]? = fetch("money/accounts", ["archived": "true"])
         async let balances: [MoneyBalances]? = fetch("money/reports/balances")
         async let rows: [MoneyTransaction]? = fetch("money/transactions",
                                                     ["from": from, "to": today, "limit": "200"])
