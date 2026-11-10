@@ -251,7 +251,7 @@ final class TodayModel {
         async let h: [HabitDays]? = fetch("habits/days", ["from": monday, "to": sunday, "tz": Day.zone])
         let (fw, mr, fs, hd) = await (f, m, s, h)
         if fw == nil && mr == nil && fs == nil && hd == nil { return nil }
-        return Self.week(fw, mr, fs, hd)
+        return Self.week(fw, mr, fs, hd, previous: week)
     }
 
     /// The menu is about today: a digest of another day (the pills ask GET
@@ -261,10 +261,18 @@ final class TodayModel {
         return sections(d)
     }
 
-    /// The week from its four answers; a missing answer leaves its numbers out.
+    /// The week from its four answers; a missing answer keeps its part of
+    /// the week shown before (none before: its numbers stay out).
     nonisolated static func week(_ f: FoodWeek?, _ m: MoneyReport?, _ s: [FitnessSummary]?,
-                                 _ h: [HabitDays]?) -> Week {
+                                 _ h: [HabitDays]?, previous: Week? = nil) -> Week {
         var w = Week()
+        if f == nil, let p = previous {
+            w.kcalPerDay = p.kcalPerDay; w.proteinPerDay = p.proteinPerDay
+            w.kcalTarget = p.kcalTarget; w.proteinTarget = p.proteinTarget
+        }
+        if m == nil, let p = previous { w.spent = p.spent }
+        if s == nil, let p = previous { w.sleepAvgMinutes = p.sleepAvgMinutes }
+        if h == nil, let p = previous { w.habits = p.habits }
         if let f {
             let days = f.days.filter { $0.entries > 0 }
             if !days.isEmpty {
@@ -274,12 +282,15 @@ final class TodayModel {
             w.kcalTarget = f.targets?.kcal
             w.proteinTarget = f.targets?.proteinG
         }
-        w.spent = (m?.blocks ?? []).map { Spend(currency: $0.currency, amount: $0.expense, median3: $0.median3Expense) }
+        if let m {
+            w.spent = m.blocks.map { Spend(currency: $0.currency, amount: $0.expense, median3: $0.median3Expense) }
+        }
         let nights = (s ?? []).compactMap(\.sleepDurationMinutes)
         if !nights.isEmpty {
             w.sleepAvgMinutes = Int((Double(nights.reduce(0, +)) / Double(nights.count)).rounded())
         }
-        w.habits = (h ?? []).map { x in
+        guard let h else { return w }
+        w.habits = h.map { x in
             let count: (Int, Int)
             if x.schedule == "weekly", let per = x.perWeek {
                 count = (x.weekDone ?? 0, per)

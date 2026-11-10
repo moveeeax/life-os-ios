@@ -150,6 +150,16 @@ private let report = try! Wire.decode(MoneyReport.self, from: Data("""
         #expect(w.spent[1].median3 == nil)
     }
 
+    /// A source that fails keeps its part of the week shown before.
+    @Test func weekKeepsAFailedPart() {
+        let before = TodayModel.week(foodWeek, report, summaries, habitWeek)
+        let w = TodayModel.week(nil, nil, summaries, nil, previous: before)
+        #expect(w.kcalPerDay == 2000)
+        #expect(w.spent.map(\.currency) == ["KZT", "USD"])
+        #expect(w.habits.count == 2)
+        #expect(w.sleepAvgMinutes == 430)
+    }
+
     @Test func weekHabits() {
         let w = TodayModel.week(nil, nil, nil, habitWeek)
         #expect(w.habits.map(\.title) == ["Растяжка", "Бассейн"])
