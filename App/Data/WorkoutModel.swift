@@ -133,13 +133,13 @@ final class WorkoutModel {
     }
 
     /// Opens the session by id (the last answer of it without network).
-    func resume(sessionId: String) async {
+    func resume(sessionId: String, fresh: Bool = false) async {
         guard !demo else { return }
         if session?.id != sessionId { phase = .loading }
         problem = nil
         defer { phase = .shown }
         do {
-            let s: WorkoutSession = try await Link.shared.get("workout/sessions/\(sessionId)")
+            let s: WorkoutSession = try await Link.shared.get("workout/sessions/\(sessionId)", fresh: fresh)
             if s.finishedAt == nil { show(s) } else { clear() }
             await loadReadiness()
         } catch {
@@ -157,6 +157,45 @@ final class WorkoutModel {
         } catch {
             fail(error)
         }
+    }
+
+    /// An exercise added to the session at hand (the server answers the
+    /// session); it becomes the exercise at hand. Needs the network.
+    func add(exercise: ExerciseItem) async throws {
+        if demo {
+            let row = Row(id: "demo-" + exercise.id, title: exercise.name, last: "первый раз",
+                          sets: [SetRow(id: "demo-\(exercise.id)#1", position: 1, weightKg: nil, reps: nil, done: false)],
+                          open: true)
+            demoRows?.append(row)
+            chosen = row.id
+            return
+        }
+        guard let session else { return }
+        let body = try JSONSerialization.data(withJSONObject: ["exercise_id": exercise.id])
+        do {
+            _ = try await LifeOS.shared.call("POST", "workout/sessions/\(session.id)/exercises", body: body)
+        } catch {
+            fail(error)
+            throw error
+        }
+        Link.shared.touched("workout/sessions")
+        await resume(sessionId: session.id, fresh: true)
+        chosen = self.session?.exercises.first { $0.exerciseId == exercise.id && $0.sets.isEmpty }?.id ?? chosen
+    }
+
+    /// An exercise taken out of the session, with its sets.
+    func remove(exercise: Row.ID) async {
+        if demo { demoRows?.removeAll { $0.id == exercise }; return }
+        guard let session else { return }
+        do {
+            _ = try await LifeOS.shared.call("DELETE", "workout/sessions/\(session.id)/exercises/\(exercise)")
+        } catch {
+            fail(error)
+            return
+        }
+        Link.shared.touched("workout/sessions")
+        if chosen == exercise { chosen = nil }
+        await resume(sessionId: session.id, fresh: true)
     }
 
     /// The session again, after the outbox has sent its sets.

@@ -10,6 +10,7 @@ struct WorkoutScreen: View {
     @State private var otherKg: Double = 0
     @State private var otherReps = 0
     @State private var finishFailed = false
+    @State private var adding = UserDefaults.standard.bool(forKey: "addexercise")
 
     private var model: WorkoutModel { shell.training }
 
@@ -53,7 +54,7 @@ struct WorkoutScreen: View {
                 if model.restLeft > 0 { restBar }
 
                 if model.running && model.exercises.isEmpty {
-                    EmptyBlock(text: "В тренировке пока нет упражнений. Добавь их на сайте или закончи.")
+                    EmptyBlock(text: "В тренировке пока нет упражнений.", action: "Добавить") { adding = true }
                 } else if !model.running {
                     if model.phase == .loading {
                         VStack(alignment: .leading, spacing: Space.m) {
@@ -70,6 +71,21 @@ struct WorkoutScreen: View {
 
                 ForEach(model.exercises) { e in
                     exercise(e)
+                        .contextMenu {
+                            Button("Убрать из тренировки", systemImage: "minus.circle", role: .destructive) {
+                                Task { await model.remove(exercise: e.id) }
+                            }
+                        }
+                }
+
+                if model.running && !model.exercises.isEmpty {
+                    Button { adding = true } label: {
+                        Label("Добавить упражнение", systemImage: "plus")
+                            .font(Typo.callout.weight(.semibold)).foregroundStyle(Palette.ink)
+                            .frame(maxWidth: .infinity, minHeight: 52)
+                            .background(Palette.paper, in: RoundedRectangle(cornerRadius: Radius.button, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
                 }
             }
             .padding(.horizontal, Space.edge)
@@ -78,6 +94,15 @@ struct WorkoutScreen: View {
         }
         .scrollIndicators(.hidden)
         .background(Palette.fog)
+        .sheet(isPresented: $adding) {
+            ExercisePicker(title: "В тренировку") { e in
+                try? await model.add(exercise: e)
+            }
+            .presentationDetents([.large])
+            .presentationCornerRadius(Radius.sheet)
+            .presentationDragIndicator(.visible)
+            .presentationBackground(Palette.paper)
+        }
     }
 
     private func finish() {

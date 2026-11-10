@@ -2,7 +2,9 @@ import SwiftUI
 
 struct BodyScreen: View {
     @Environment(Shell.self) private var shell
-    @State private var part = 0
+    @State private var part = UserDefaults.standard.string(forKey: "bodypart").flatMap(Int.init) ?? 0
+    @State private var routine: RoutineEdit? = UserDefaults.standard.bool(forKey: "routine")
+        ? RoutineEdit(id: "r1", new: false) : nil
 
     private var w: BodyModel.Snapshot { shell.body.week }
 
@@ -155,14 +157,28 @@ struct BodyScreen: View {
 
     @ViewBuilder private var training: some View {
         week
-        if !w.routines.isEmpty {
-            Card {
-                ForEach(Array(w.routines.enumerated()), id: \.element.id) { i, r in
+        Card {
+            ForEach(Array(w.routines.enumerated()), id: \.element.id) { i, r in
+                Button { routine = RoutineEdit(id: r.id, new: false) } label: {
                     Row(leading: r.day, title: r.name, subtitle: r.note, first: i == 0) {
                         Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink3)
                     }
                 }
+                .buttonStyle(.plain)
             }
+            Button { routine = RoutineEdit(id: UUID().uuidString.lowercased(), new: true) } label: {
+                Row(title: "Новая программа", subtitle: "упражнения, подходы и день недели", first: w.routines.isEmpty) {
+                    Image(systemName: "plus").foregroundStyle(Palette.ink2)
+                }
+            }
+            .buttonStyle(.plain)
+        }
+        .sheet(item: $routine) { r in
+            RoutineEditor(edit: r)
+                .presentationDetents([.large])
+                .presentationCornerRadius(Radius.sheet)
+                .presentationDragIndicator(.visible)
+                .presentationBackground(Palette.paper)
         }
     }
 

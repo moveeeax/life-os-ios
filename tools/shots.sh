@@ -43,6 +43,8 @@ shots=(
   body          "-tab body -wants 0"
   body-ani      "-tab body -wants 1"
   workout       "-tab body -workout 1"
+  workout-add   "-tab body -workout 1 -addexercise 1"
+  routine       "-tab body -bodypart 1 -routine 1"
   money         "-tab money"
   money-accounts "-tab money -part 2"
   money-empty-open "-tab money -part 2 -empty 1"
