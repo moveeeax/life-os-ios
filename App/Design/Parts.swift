@@ -133,10 +133,12 @@ struct Figure: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(value).font(font).foregroundStyle(Palette.ink)
-                if let unit { Text(unit).font(Typo.number(15, .medium)).foregroundStyle(Palette.ink3) }
-            }
+            // One line always: a long number (0,0057635 BTC) shrinks to fit
+            // its column instead of wrapping.
+            (Text(value).font(font).foregroundStyle(Palette.ink)
+                + Text(unit.map { " " + $0 } ?? "").font(Typo.number(15, .medium)).foregroundStyle(Palette.ink3))
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
             Text(caption).font(Typo.meta).foregroundStyle(Palette.ink2)
             if let progress {
                 Progress(value: progress, tint: tint).padding(.top, 6)
@@ -150,7 +152,8 @@ struct Figure: View {
 struct Ledger<Content: View>: View {
     @ViewBuilder let content: Content
     var body: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: Space.l), GridItem(.flexible())],
+        // A narrow gutter between the columns: long numbers get the width.
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: Space.s), GridItem(.flexible())],
                   alignment: .leading, spacing: Space.l) { content }
     }
 }

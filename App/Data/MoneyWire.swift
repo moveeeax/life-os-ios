@@ -55,6 +55,20 @@ struct MoneyAccount: Decodable, Sendable, Identifiable {
     let archived: Bool
 }
 
+// MARK: GET money/currencies, GET money/rates (schemas MoneyCurrency, MoneyRate)
+
+struct MoneyCurrencyInfo: Decodable, Sendable {
+    let code: String
+    /// Decimals of the smallest unit: 2 for KZT, 8 for BTC.
+    let decimals: Int
+}
+
+struct MoneyRate: Decodable, Sendable {
+    let quote: String
+    /// Units of the quote per 1 USD.
+    let perUsd: Double
+}
+
 // MARK: GET money/reports/balances (schema MoneyBalanceGroup)
 
 /// One currency's accounts and their total; the answer is `data: [MoneyBalances]`.

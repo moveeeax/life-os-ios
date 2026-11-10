@@ -137,7 +137,7 @@ enum Freshness {
         switch path {
         case "now/weather": 30 * 60
         // Lists that change when edited on the site.
-        case "food/recent", "food/items", "money/categories", "money/accounts",
+        case "food/recent", "food/items", "money/categories", "money/accounts", "money/currencies", "money/rates",
              "workout/routines", "workout/exercises": 60 * 60
         // The band syncs now and then, not every minute.
         case _ where path.hasPrefix("fitness/") && path != "fitness/measurements": 15 * 60

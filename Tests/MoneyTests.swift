@@ -198,6 +198,31 @@ private let txToday = txs[0]
         #expect(shown[0].accounts.first?.title == "Kaspi Gold")
     }
 
+    @Test func amountsToTheSmallestUnit() {
+        #expect(MoneyModel.money(0.01, "BTC") == "0,01 BTC")
+        #expect(MoneyModel.money(0.00042, "BTC", decimals: 8) == "0,00042 BTC")
+        #expect(MoneyModel.money(58.83, "EUR") == "58,83 €")
+        #expect(MoneyModel.money(58.8, "EUR") == "58,80 €")
+        #expect(MoneyModel.money(412_300, "KZT") == "412 300 ₸")
+    }
+
+    @Test func accountsByDollarsEmptiesApart() {
+        func acc(_ id: String, _ cur: String, _ bal: Double) -> MoneyAccount {
+            .init(id: id, name: id, bank: "", kind: "card", currency: cur, balance: bal, archived: false)
+        }
+        let groups = MoneyModel.balances([
+            .init(currency: "KZT", total: 100_000, accounts: [acc("kzt", "KZT", 100_000), acc("kzt0", "KZT", 0)]),
+            .init(currency: "BTC", total: 0.01, accounts: [acc("btc", "BTC", 0.01)]),
+            .init(currency: "GBP", total: 0, accounts: [acc("gbp", "GBP", 0)]),
+            .init(currency: "UZS", total: 15_000, accounts: [acc("uzs", "UZS", 15_000)]),
+        ], perUsd: ["KZT": 500, "BTC": 0.00001, "GBP": 0.78])
+        // 0,01 BTC is 1 000 $, 100 000 ₸ is 200 $; UZS has no rate and goes last.
+        #expect(MoneyModel.ordered(groups).filter { !$0.empty }.map(\.id) == ["btc", "kzt", "uzs"])
+        #expect(groups.first { $0.currency == "BTC" }?.shown == "0,01")
+        #expect(groups.first { $0.currency == "GBP" }?.held.isEmpty == true)
+        #expect(MoneyModel.ordered(groups).filter(\.empty).map(\.id).sorted() == ["gbp", "kzt0"])
+    }
+
     @Test func demoMatchesDesign() {
         let d = MoneyModel.Snapshot.demo
         #expect(d.totals.map(\.currency) == ["KZT", "USD"])
@@ -205,7 +230,7 @@ private let txToday = txs[0]
         #expect(d.categories.count == 6)
         #expect(d.budgets.count == 5)
         #expect(d.recent.count == 3)
-        #expect(d.balances.map(\.currency) == ["KZT", "USD", "EUR"])
+        #expect(d.balances.map(\.currency) == ["USD", "KZT", "EUR", "BTC"])
         #expect(!d.empty)
         #expect(d.monthIn == "ноябре")
     }

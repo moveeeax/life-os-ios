@@ -186,7 +186,10 @@ struct BodyScreen: View {
 
 struct MoneyScreen: View {
     @Environment(Shell.self) private var shell
-    @State private var part = 0
+    /// -part 2 opens on the accounts (tools/shots.sh).
+    @State private var part = UserDefaults.standard.string(forKey: "part").flatMap(Int.init) ?? 0
+    /// Empty accounts shown under the list (folded by default; -empty 1 opens them).
+    @State private var showEmpty = UserDefaults.standard.bool(forKey: "empty")
 
     private var m: MoneyModel.Snapshot { shell.money.month }
 
@@ -267,18 +270,34 @@ struct MoneyScreen: View {
 
     @ViewBuilder private var accounts: some View {
         Text("Остатки по счетам; итог по каждой валюте отдельно.").font(Typo.meta).foregroundStyle(Palette.ink2)
+        // A currency whose accounts are all empty has nothing to say here.
         Ledger {
-            ForEach(m.balances, id: \.currency) { b in
-                Figure(value: Num.int(Int(b.total.rounded())), unit: Words.currency(b.currency),
-                       caption: Words.accounts(b.accounts.count))
+            ForEach(m.balances.filter { !$0.held.isEmpty }, id: \.currency) { b in
+                Figure(value: b.shown, unit: Words.currency(b.currency), caption: Words.accounts(b.held.count))
             }
         }
-        let all = m.balances.flatMap(\.accounts)
+        let all = MoneyModel.ordered(m.balances)
+        let held = all.filter { !$0.empty }, empty = all.filter(\.empty)
         if !all.isEmpty {
             Card {
-                ForEach(Array(all.enumerated()), id: \.element.id) { i, a in
-                    Row(title: a.title, subtitle: a.bank.isEmpty ? nil : a.bank, first: i == 0) {
-                        Text(a.balance).font(Typo.row).foregroundStyle(Palette.ink)
+                ForEach(Array(held.enumerated()), id: \.element.id) { i, a in accountRow(a, first: i == 0) }
+                if !empty.isEmpty {
+                    // Empty accounts stay out of sight until asked for.
+                    Button { withAnimation(.snappy) { showEmpty.toggle() } } label: {
+                        Row(title: showEmpty ? "Скрыть пустые" : "Пустые счета",
+                            subtitle: showEmpty ? nil : empty.map(\.title).prefix(3).joined(separator: ", ")
+                                + (empty.count > 3 ? " и еще \(empty.count - 3)" : ""),
+                            first: held.isEmpty) {
+                            HStack(spacing: 6) {
+                                Text("\(empty.count)").font(Typo.small).foregroundStyle(Palette.ink2)
+                                Image(systemName: showEmpty ? "chevron.up" : "chevron.down")
+                                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink3)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    if showEmpty {
+                        ForEach(empty) { a in accountRow(a, first: false).opacity(0.55) }
                     }
                 }
             }
@@ -290,6 +309,12 @@ struct MoneyScreen: View {
                     .padding(.horizontal, 14).frame(height: 44)
                     .background(Palette.paper, in: Capsule())
             }
+        }
+    }
+
+    private func accountRow(_ a: MoneyModel.Acc, first: Bool) -> some View {
+        Row(title: a.title, subtitle: a.bank.isEmpty ? nil : a.bank, first: first) {
+            Text(a.balance).font(Typo.row).foregroundStyle(Palette.ink)
         }
     }
 

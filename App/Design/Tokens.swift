@@ -100,6 +100,23 @@ enum Num {
         return f.string(from: NSNumber(value: n)) ?? "\(n)"
     }
 
+    /// An amount of money to the smallest unit of its currency: a whole
+    /// number plain, a fiat one (2 decimals) with both, a crypto one with as
+    /// many as it has and no trailing zeros (0,01 BTC, 0,00042 BTC).
+    static func amount(_ n: Double, decimals: Int) -> String {
+        let scale = pow(10, Double(decimals))
+        let exact = (n * scale).rounded() / scale
+        if exact.rounded() == exact { return dec(exact, 0) }
+        if decimals <= 2 { return dec(exact, decimals) }
+        let f = NumberFormatter()
+        f.numberStyle = .decimal
+        f.groupingSeparator = "\u{202F}"
+        f.decimalSeparator = ","
+        f.minimumFractionDigits = 0
+        f.maximumFractionDigits = decimals
+        return f.string(from: NSNumber(value: exact)) ?? "\(exact)"
+    }
+
     static func dec(_ n: Double, _ digits: Int = 1) -> String {
         let f = NumberFormatter()
         f.numberStyle = .decimal

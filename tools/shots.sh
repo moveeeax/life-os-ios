@@ -35,6 +35,8 @@ shots=(
   body-ani      "-tab body -wants 1"
   workout       "-tab body -workout 1"
   money         "-tab money"
+  money-accounts "-tab money -part 2"
+  money-empty-open "-tab money -part 2 -empty 1"
   sheet-empty   "-tab today -sheet empty"
   sheet-parsed  "-tab today -sheet parsed"
   sheet-error   "-tab today -sheet error -kind set"

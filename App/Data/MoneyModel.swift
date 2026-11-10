@@ -50,8 +50,14 @@ final class MoneyModel {
         let id: String
         let title: String
         let bank: String
-        /// "412 300 ₸".
+        /// "412 300 ₸", "0,01 BTC".
         let balance: String
+        var amount: Double = 1
+        /// Its balance in US dollars at today's rate: only to order the
+        /// accounts, never shown or added up. Nil without a rate.
+        var usd: Double? = nil
+
+        var empty: Bool { amount == 0 }
     }
 
     /// One currency's accounts and their total.
@@ -59,6 +65,13 @@ final class MoneyModel {
         let currency: String
         let total: Double
         let accounts: [Acc]
+        /// The total as the figure shows it: to the whole unit for fiat, to
+        /// the smallest unit for crypto ("0,01").
+        var shown: String = ""
+        var usd: Double? = nil
+
+        /// The accounts with money (or a debt) on them.
+        var held: [Acc] { accounts.filter { !$0.empty } }
     }
 
     /// Everything the screen draws, for one month.
@@ -140,7 +153,9 @@ final class MoneyModel {
         async let balances: [MoneyBalances]? = fetch("money/reports/balances")
         async let rows: [MoneyTransaction]? = fetch("money/transactions",
                                                     ["from": from, "to": today, "limit": "200"])
-        let (r, c, a, b, t) = await (report, categories, accounts, balances, rows)
+        async let currencies: [MoneyCurrencyInfo]? = fetch("money/currencies")
+        let (r, c, a, b, t, cur) = await (report, categories, accounts, balances, rows, currencies)
+        let rates = await self.rates(for: Set((b ?? []).map(\.currency)))
         guard ticket == self.ticket else { return }
 
         let nothing = r == nil && c == nil && a == nil && b == nil && t == nil
@@ -160,7 +175,9 @@ final class MoneyModel {
         }
         s.recent = txs.filter { $0.type == "expense" }.prefix(5).map(row)
         s.incomes = txs.filter { $0.type == "income" && $0.date >= first }.map(row)
-        s.balances = Self.balances(b ?? [])
+        var decimals: [String: Int] = [:]
+        for x in cur ?? [] { decimals[x.code] = x.decimals }
+        s.balances = Self.balances(b ?? [], decimals: decimals, perUsd: rates)
 
         month = s
         if a != nil { self.accounts = accs }
@@ -245,20 +262,66 @@ final class MoneyModel {
                   value: (income ? "+" : "") + money(tx.amount, tx.currency), income: income)
     }
 
-    /// The groups as the server gives them, archived accounts left out.
-    nonisolated static func balances(_ groups: [MoneyBalances]) -> [Balance] {
-        groups.map { g in
-            Balance(currency: g.currency, total: g.total,
-                    accounts: g.accounts.filter { !$0.archived }.map {
-                        Acc(id: $0.id, title: $0.name, bank: $0.bank, balance: money($0.balance, $0.currency))
-                    })
+    /// Units of each currency per US dollar today, for ordering only; a
+    /// currency without a rate is left out.
+    private func rates(for codes: Set<String>) async -> [String: Double] {
+        var out: [String: Double] = ["USD": 1]
+        for code in codes where code != "USD" {
+            let r: MoneyRate? = await fetch("money/rates", ["quote": code, "tz": Day.zone])
+            if let r, r.perUsd > 0 { out[code] = r.perUsd }
         }
+        return out
+    }
+
+    /// The groups with archived accounts left out, each amount to the
+    /// smallest unit of its currency, biggest in dollars first: the groups by
+    /// their total, the accounts in a group by their balance. The dollars
+    /// only order; a currency without a rate goes after those with one.
+    nonisolated static func balances(_ groups: [MoneyBalances], decimals: [String: Int] = [:],
+                                     perUsd: [String: Double] = [:]) -> [Balance] {
+        func usd(_ amount: Double, _ currency: String) -> Double? { perUsd[currency].map { amount / $0 } }
+        func before(_ a: Double?, _ b: Double?) -> Bool {
+            switch (a, b) {
+            case let (x?, y?): x > y
+            case (_?, nil): true
+            default: false
+            }
+        }
+        return groups.map { g in
+            let d = decimals[g.currency] ?? defaultDecimals(g.currency)
+            let open: [MoneyAccount] = g.accounts.filter { !$0.archived }
+            let made: [Acc] = open.map { (x: MoneyAccount) -> Acc in
+                Acc(id: x.id, title: x.name, bank: x.bank, balance: money(x.balance, x.currency, decimals: d),
+                    amount: x.balance, usd: usd(x.balance, x.currency))
+            }
+            let accs: [Acc] = made.sorted { (a: Acc, b: Acc) -> Bool in
+                if before(a.usd, b.usd) { return true }
+                return a.usd == nil && b.usd == nil && a.amount > b.amount
+            }
+            let shown = d > 2 ? Num.amount(g.total, decimals: d) : Num.int(Int(g.total.rounded()))
+            return Balance(currency: g.currency, total: g.total, accounts: accs, shown: shown,
+                           usd: usd(g.total, g.currency))
+        }
+        .sorted { before($0.usd, $1.usd) }
+    }
+
+    /// Every account of every currency in one list, biggest in dollars first;
+    /// those without a rate after, by their group's order.
+    nonisolated static func ordered(_ groups: [Balance]) -> [Acc] {
+        let all = groups.flatMap(\.accounts)
+        let known = all.filter { $0.usd != nil }.sorted { $0.usd! > $1.usd! }
+        return known + all.filter { $0.usd == nil }
+    }
+
+    /// Without the currency list: 8 for bitcoin, 2 for the rest.
+    nonisolated static func defaultDecimals(_ code: String) -> Int {
+        ["BTC", "ETH"].contains(code) ? 8 : 2
     }
 
     /// "2 400 ₸", "3,99 $": an amount and its currency's sign, with plain
     /// spaces as the design's rows have them.
-    nonisolated static func money(_ amount: Double, _ currency: String) -> String {
-        let n = amount.rounded() == amount ? Num.int(Int(amount)) : Num.dec(amount, 2)
+    nonisolated static func money(_ amount: Double, _ currency: String, decimals: Int? = nil) -> String {
+        let n = Num.amount(amount, decimals: decimals ?? defaultDecimals(currency))
         return n.replacingOccurrences(of: "\u{202F}", with: " ") + " " + Words.currency(currency)
     }
 }
@@ -311,18 +374,31 @@ extension MoneyModel.Snapshot {
                       income: true),
                 .init(id: "i3", leading: "1 нояб.", title: "Кэшбэк Kaspi", subtitle: "", value: "+4 120 ₸", income: true),
             ],
-            balances: [
+            balances: MoneyModel.balances([
                 .init(currency: "KZT", total: 440_300, accounts: [
-                    .init(id: "kaspi", title: "Kaspi Gold", bank: "Kaspi", balance: "412 300 ₸"),
-                    .init(id: "cash", title: "Наличные", bank: "", balance: "28 000 ₸"),
+                    .init(id: "kaspi", name: "Kaspi Gold", bank: "Kaspi", kind: "card", currency: "KZT",
+                          balance: 412_300, archived: false),
+                    .init(id: "cash", name: "Наличные", bank: "", kind: "cash", currency: "KZT",
+                          balance: 28_000, archived: false),
+                    .init(id: "halyk", name: "Halyk депозит", bank: "Halyk", kind: "deposit", currency: "KZT",
+                          balance: 0, archived: false),
                 ]),
                 .init(currency: "USD", total: 1840, accounts: [
-                    .init(id: "freedom", title: "Freedom USD", bank: "Freedom", balance: "1 840 $"),
+                    .init(id: "freedom", name: "Freedom USD", bank: "Freedom", kind: "card", currency: "USD",
+                          balance: 1840, archived: false),
                 ]),
                 .init(currency: "EUR", total: 620, accounts: [
-                    .init(id: "wise", title: "Wise EUR", bank: "Wise", balance: "620 €"),
+                    .init(id: "wise", name: "Wise EUR", bank: "Wise", kind: "card", currency: "EUR",
+                          balance: 620, archived: false),
+                    .init(id: "forte", name: "Forte EUR", bank: "ForteBank", kind: "card", currency: "EUR",
+                          balance: 0, archived: false),
                 ]),
-            ],
+                .init(currency: "BTC", total: 0.0057635, accounts: [
+                    .init(id: "btc", name: "BTC Wallet", bank: "", kind: "other", currency: "BTC",
+                          balance: 0.0057635, archived: false),
+                ]),
+            // Rates made up for the example day, to order it as the app does.
+            ], perUsd: ["KZT": 505, "USD": 1, "EUR": 0.86, "BTC": 0.0000098]),
             budgets: categories.filter { $0.budget != nil })
     }()
 }
