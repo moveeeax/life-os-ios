@@ -144,6 +144,11 @@ final class Shell {
     private(set) var cues: [Cue] = []
     /// Today's snapshot as last seen with the pills on today.
     @ObservationIgnored private var lastToday: TodayModel.Snapshot?
+    /// GET ani/cues of `serverCuesDay`; nil while the server has not given
+    /// them (an older server answers 404), and the rules run here.
+    @ObservationIgnored private var serverCues: [Cue]?
+    @ObservationIgnored private var serverCuesDay: String?
+    @ObservationIgnored private var cuesAsked: Date?
     var workout: Bool
     var hour: Int
     /// Example data, no network (-demo 1).
@@ -221,6 +226,7 @@ final class Shell {
         settings = SettingsModel(demo: demo)
         if d.bool(forKey: "note") { noteEditor = NoteEditor(note: d.bool(forKey: "new") ? nil : notes.notes.first) }
         if demo { cues = AniCues.demo(wants: forcedWants == true) }
+        hookChat()
         if let sheet {
             input = demo ? SheetModel.demo(sheet, kind: sheetKind, shell: self)
                          : SheetModel(kind: sheetKind, mode: .empty, shell: self)
@@ -431,8 +437,12 @@ final class Shell {
         noteEditor = nil
         cues = []
         lastToday = nil
+        serverCues = nil
+        serverCuesDay = nil
+        cuesAsked = nil
         chat.voice.stop()
         chat = Chat()
+        hookChat()
         sheet = nil
         input = nil
         sheetKind = .auto
@@ -466,6 +476,46 @@ final class Shell {
     func dismiss(_ cue: Cue) {
         if !demo { UserDefaults.standard.set(true, forKey: Self.dismissedKey(cue.id)) }
         cues.removeAll { $0.id == cue.id }
+        guard !demo, cue.server else { return }
+        let id = cue.id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? cue.id
+        link.outbox.send(Write("POST", "ani/cues/\(id)/dismiss", query: ["date": Day.string(), "tz": Day.zone]))
+    }
+
+    /// A meal or expenses her agent made: the screens they change load again.
+    private func hookChat() {
+        chat.onMade = { [weak self] kind in
+            guard let self else { return }
+            Task {
+                switch kind {
+                case "add_food": await self.food.reload()
+                case "add_spend": await self.money.reload()
+                case "create_task", "complete_task": await self.tasks.reload()
+                default: return
+                }
+                await self.today.reload()
+                self.updateCues()
+            }
+        }
+    }
+
+    /// Her cues from the server, asked at most every five minutes and on a
+    /// new day; a failure keeps what came last.
+    private func askCues() {
+        let day = Day.string()
+        if let at = cuesAsked, serverCuesDay == day, Date.now.timeIntervalSince(at) < 300 { return }
+        cuesAsked = .now
+        Task {
+            do {
+                let list: [AniCueWire] = try await link.get("ani/cues", ["date": day, "tz": Day.zone], fresh: true)
+                serverCues = AniCues.server(list)
+                serverCuesDay = day
+            } catch LifeOS.Failure.api(404, _, _) {
+                serverCues = nil
+            } catch {
+                return
+            }
+            showCues()
+        }
     }
 
     /// The cues again from what the screens have loaded, at this minute; a
@@ -475,6 +525,16 @@ final class Shell {
     func updateCues() {
         guard !demo else { return }
         if today.offset == 0 { lastToday = today.day }
+        askCues()
+        showCues()
+    }
+
+    /// The server's cues of today when it gave them, else the rules here.
+    private func showCues() {
+        if let serverCues, serverCuesDay == Day.string() {
+            cues = serverCues.filter { !UserDefaults.standard.bool(forKey: Self.dismissedKey($0.id)) }
+            return
+        }
         let all = AniCues.cues(
             today: AniCues.today(offset: today.offset, shown: today.day, last: lastToday),
             food: food.phase == .shown ? food.day : nil,

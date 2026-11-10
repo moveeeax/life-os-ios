@@ -364,6 +364,8 @@ enum AniTalk {
         case "add_note", "journal_note": "заметка"
         case "tg_send", "tg_edit": "Telegram"
         case "calendar_add", "calendar_move", "calendar_remove": "календарь"
+        case "add_food": "еда"
+        case "add_spend": "траты"
         default: nil
         }
     }

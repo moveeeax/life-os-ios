@@ -26,6 +26,10 @@ final class Chat {
     /// Why the last message or confirm did not go through.
     private(set) var problem: String?
 
+    /// Called with an action's kind once the worker has made it (the
+    /// screens it changes load again: a meal, expenses).
+    @ObservationIgnored var onMade: (String) -> Void = { _ in }
+
     let voice = Voice()
     /// Her screen is up: a reply that ends while it is down is kept for
     /// the next opening but not spoken.
@@ -112,7 +116,10 @@ final class Chat {
                 let t: Turn = try await api.data("GET", "ani/turns/\(turnID)")
                 turn = t
                 let now = t.actions.first { $0.id == action.id }
-                if let now, now.status != "confirmed" && now.status != "running" { break }
+                if let now, now.status != "confirmed" && now.status != "running" {
+                    if now.status == "done" { onMade(now.kind) }
+                    break
+                }
                 try await Task.sleep(for: .seconds(2))
             }
         } catch {

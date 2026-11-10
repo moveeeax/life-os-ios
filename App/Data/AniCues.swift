@@ -9,10 +9,26 @@ struct Cue: Identifiable, Equatable {
     let text: String
     let action: String?
     let kind: Kind?
+    /// It came from GET ani/cues: sending it away tells the server too.
+    var server = false
 }
 
-/// Ani's cues by rules over the snapshots already loaded. The server has no
-/// source for them yet; when it has, this file is the one to replace.
+/// A cue as GET ani/cues gives it (life-os-cpp feat/ani-cues, schema AniCue).
+struct AniCueWire: Decodable, Sendable, Equatable {
+    struct Action: Decodable, Sendable, Equatable {
+        let label: String
+        /// food, spend, task, water, measure or set: what the button opens.
+        let kind: String
+    }
+    let id: String
+    /// today, food, body or money.
+    let screen: String
+    let text: String
+    let action: Action?
+}
+
+/// Ani's cues: from the server (GET ani/cues) when it has them, else by the
+/// same rules here over the snapshots already loaded.
 ///
 /// A snapshot that has not come is nil and its rules stay quiet. The rules
 /// take the moment as `now` and never read the clock themselves.
@@ -76,6 +92,32 @@ enum AniCues {
                            action: nil, kind: nil))
         }
         return out
+    }
+
+    /// The server's cues as the screens show them; a screen or a button kind
+    /// this app does not know is left out (the line stays, without its button).
+    nonisolated static func server(_ list: [AniCueWire]) -> [Cue] {
+        list.compactMap { c in
+            let tab: Tab? = switch c.screen {
+            case "today": .today
+            case "food": .food
+            case "body": .body
+            case "money": .money
+            default: nil
+            }
+            guard let tab else { return nil }
+            let kind: Kind? = switch c.action?.kind {
+            case "food": .food
+            case "spend": .spend
+            case "task": .task
+            case "water": .water
+            case "measure": .measure
+            case "set": .set
+            default: nil
+            }
+            return Cue(id: c.id, tab: tab, text: c.text, action: kind == nil ? nil : c.action?.label, kind: kind,
+                       server: true)
+        }
     }
 
     /// The design's lines for the example day (-demo 1): all four with

@@ -56,3 +56,24 @@ import Testing
         #expect(FocusModel.queuedNote([], date: "2026-11-10") == nil)
     }
 }
+
+@MainActor struct ServerCueTests {
+    @Test func serverCuesMapToScreens() throws {
+        let list = try Wire.decode([AniCueWire].self, from: Data("""
+        {"data": [
+          {"id": "meal-missing-lunch", "screen": "food", "text": "Обед еще не записан. Запишем?",
+           "action": {"label": "Обед", "kind": "food", "payload": {"meal": "lunch"}}, "expires_at": "2026-11-11T00:00:00+05:00"},
+          {"id": "sleep-short", "screen": "body", "text": "Сон 5 ч", "action": null, "expires_at": "x"},
+          {"id": "agent-1", "screen": "tasks", "text": "?", "action": null, "expires_at": "x"},
+          {"id": "agent-2", "screen": "money", "text": "Новый вид", "action": {"label": "Ок", "kind": "fly"}, "expires_at": "x"}
+        ]}
+        """.utf8))
+        let cues = AniCues.server(list)
+        #expect(cues.map(\.id) == ["meal-missing-lunch", "sleep-short", "agent-2"])
+        #expect(cues[0].tab == .food && cues[0].kind == .food && cues[0].action == "Обед" && cues[0].server)
+        #expect(cues[1].action == nil && cues[1].kind == nil)
+        // An unknown button kind: the line stays, without its button.
+        #expect(cues[2].action == nil)
+        #expect(AniTalk.kindWord("add_food") == "еда")
+    }
+}
