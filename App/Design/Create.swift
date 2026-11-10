@@ -41,6 +41,23 @@ struct FormNumber: View {
     }
 }
 
+/// A line of text with its name on the left, kept once filled.
+struct FormText: View {
+    let title: String
+    @Binding var text: String
+
+    var body: some View {
+        HStack(spacing: Space.s) {
+            Text(title).font(Typo.body).foregroundStyle(Palette.ink)
+            TextField("–", text: $text)
+                .multilineTextAlignment(.trailing)
+                .font(Typo.body).foregroundStyle(Palette.ink)
+        }
+        .padding(.horizontal, Space.l).frame(minHeight: 52)
+        .background(Palette.fog, in: RoundedRectangle(cornerRadius: Radius.field, style: .continuous))
+    }
+}
+
 /// A day (and maybe a time) picked on the fog.
 struct FormDate: View {
     let title: String

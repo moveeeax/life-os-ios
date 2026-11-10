@@ -52,6 +52,8 @@ shots=(
   money-empty-open "-tab money -part 2 -empty 1"
   money-transfer "-tab money -part 2 -transfer 1"
   money-budgets "-tab money -part 3"
+  money-row     "-tab money -txedit 1"
+  food-meal     "-tab food -meal 1"
   sheet-empty   "-tab today -sheet empty"
   sheet-parsed  "-tab today -sheet parsed"
   sheet-error   "-tab today -sheet error -kind set"

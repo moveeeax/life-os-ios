@@ -102,6 +102,7 @@ struct FreelanceScreen: View {
             Card {
                 ForEach(Array(d.entries.prefix(10).enumerated()), id: \.element.id) { i, e in
                     EntryRow(entry: e, today: model.date, first: i == 0)
+                        .deleteMenu(FreelanceModel.entryTitle(e), enabled: !e.waiting) { await model.delete(entry: e) }
                 }
             }
         }
@@ -245,6 +246,7 @@ struct DealCard: View {
                     Card {
                         ForEach(Array(mine.enumerated()), id: \.element.id) { i, e in
                             EntryRow(entry: e, today: model.date, first: i == 0)
+                                .deleteMenu(FreelanceModel.entryTitle(e), enabled: !e.waiting) { await model.delete(entry: e) }
                         }
                     }
                 }

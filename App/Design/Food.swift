@@ -8,6 +8,8 @@ struct FoodScreen: View {
     @State private var goals = UserDefaults.standard.bool(forKey: "foodgoals")
     @State private var newProduct = false
     @State private var editing: FoodItem?
+    @State private var meal: FoodModel.Meal? = UserDefaults.standard.bool(forKey: "meal")
+        ? FoodModel.Snapshot.demo.meals.first : nil
 
     private var model: FoodModel { shell.food }
     private var day: FoodModel.Snapshot { model.day }
@@ -33,6 +35,7 @@ struct FoodScreen: View {
         .sheet(isPresented: $goals) { FoodGoalsSheet().setupSheet() }
         .sheet(isPresented: $newProduct) { ProductSheet(item: nil).setupSheet() }
         .sheet(item: $editing) { ProductSheet(item: $0).setupSheet() }
+        .sheet(item: $meal) { MealSheet(meal: $0).setupSheet() }
     }
 
     // MARK: Diary
@@ -55,6 +58,8 @@ struct FoodScreen: View {
                     }
                     PlusButton { shell.open(.food) }
                 }
+                // A meal with entries opens them to change or take out.
+                .onTapGesture { if !m.names.isEmpty { meal = m } }
             }
         }
 

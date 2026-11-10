@@ -251,6 +251,18 @@ final class FreelanceModel {
         }
     }
 
+    /// An entry taken out, online at once; the lists are read again.
+    func delete(entry e: FreelanceEntry) async {
+        guard !demo else { day.entries.removeAll { $0.id == e.id }; return }
+        do {
+            _ = try await LifeOS.shared.call("DELETE", "practice/entries/\(e.id)")
+            Link.shared.touched("practice")
+            await reload(fresh: true)
+        } catch {
+            problem = SettingsModel.say(error)
+        }
+    }
+
     private func ask<T: Decodable>(_ method: String, _ path: String, _ json: [String: Any]) async throws -> T {
         let body = try JSONSerialization.data(withJSONObject: json)
         return try Wire.decode(T.self, from: try await LifeOS.shared.call(method, path, body: body))

@@ -101,6 +101,7 @@ struct MedicalScreen: View {
                 ForEach(Array(now.enumerated()), id: \.element.id) { i, m in
                     Row(title: m.name, subtitle: subtitle(MedicalModel.medNote(m, today: model.date), m.personName),
                         first: i == 0) { EmptyView() }
+                        .deleteMenu(m.name) { await model.delete("medical/medications/\(m.id)") }
                 }
             }
         }
@@ -118,6 +119,7 @@ struct MedicalScreen: View {
                             first: i == 0) { chevron }
                     }
                     .buttonStyle(.plain)
+                    .deleteMenu(v.reason) { await model.delete("medical/visits/\(v.id)") }
                 }
             }
         }
@@ -143,6 +145,7 @@ struct MedicalScreen: View {
                         }
                     }
                     .buttonStyle(.plain)
+                    .deleteMenu(r.title) { await model.delete("medical/records/\(r.id)") }
                 }
             }
         }

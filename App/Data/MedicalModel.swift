@@ -247,6 +247,12 @@ final class MedicalModel {
         }
     }
 
+    /// A visit, record or medication taken out (`path` its own).
+    func delete(_ path: String) async {
+        guard !demo else { return }
+        await run("delete") { _ = try await LifeOS.shared.call("DELETE", path) }
+    }
+
     /// A task on a follow-up day or a medication's last day.
     func task(for s: Soon) async {
         guard !demo else { return }

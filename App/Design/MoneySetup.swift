@@ -37,6 +37,24 @@ final class MoneySetup {
         }
     }
 
+    /// Any write online at once (DELETE without a body); the section's
+    /// answers go old.
+    func send(_ method: String, _ path: String, _ json: [String: Any]? = nil) async -> Bool {
+        guard !demo else { return true }
+        busy = true
+        problem = nil
+        defer { busy = false }
+        do {
+            let body = try json.map { try JSONSerialization.data(withJSONObject: $0) }
+            _ = try await LifeOS.shared.call(method, path, body: body)
+            Link.shared.touched("money")
+            return true
+        } catch {
+            problem = Self.say(error)
+            return false
+        }
+    }
+
     nonisolated static func say(_ error: Error) -> String {
         if case let LifeOS.Failure.api(_, _, message) = error {
             if message.contains("same currency") { return "Валюта одна: сумму получения не указывают." }

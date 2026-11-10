@@ -55,6 +55,8 @@ final class FoodModel {
 
     private(set) var phase: Phase = .loading
     private(set) var day = Snapshot()
+    /// The day's diary rows as served, by meal key, for their editing.
+    private(set) var diary: [String: [FoodDay.Entry]] = [:]
 
     private let demo: Bool
     private let link = Link.shared
@@ -69,6 +71,7 @@ final class FoodModel {
             served = .demo
             servedDate = Snapshot.demoDate
             day = .demo
+            diary = Self.demoDiary
             phase = .shown
         }
     }
@@ -104,6 +107,8 @@ final class FoodModel {
             s.carbsTarget = f.targets?.carbsG
             s.entries = f.totals.entries
             s.meals = Self.rows(f)
+            diary = ["breakfast": f.meals.breakfast, "lunch": f.meals.lunch, "snack": f.meals.snack,
+                     "dinner": f.meals.dinner]
             s.waterMl = f.waterMl ?? 0
         }
         if let w {
@@ -290,5 +295,19 @@ extension FoodModel {
         .init(time: "13:00", title: "Курица, рис, овощи", kcal: 680, eaten: true),
         .init(time: "16:30", title: "Творог, банан", kcal: 320, eaten: false),
         .init(time: "19:30", title: "Рыба, картофель, салат", kcal: 560, eaten: false),
+    ]
+}
+
+extension FoodModel {
+    /// The demo's breakfast, row by row (the meal sheet reads them).
+    static let demoDiary: [String: [FoodDay.Entry]] = [
+        "breakfast": [
+            .init(id: "e1", meal: "breakfast", name: "Омлет", grams: 180, itemId: "i1", kcal: 290, proteinG: 20,
+                  loggedAt: "2026-11-09T03:40:00Z"),
+            .init(id: "e2", meal: "breakfast", name: "Хлеб", grams: 60, itemId: "i2", kcal: 160, proteinG: 5,
+                  loggedAt: "2026-11-09T03:40:00Z"),
+            .init(id: "e3", meal: "breakfast", name: "Кофе с молоком", grams: nil, itemId: nil, kcal: 70, proteinG: 3,
+                  loggedAt: "2026-11-09T03:41:00Z"),
+        ],
     ]
 }

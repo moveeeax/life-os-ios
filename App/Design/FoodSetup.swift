@@ -115,6 +115,24 @@ final class FoodSetup {
         return ok ?? false
     }
 
+    /// Any write online at once (DELETE without a body); the section's
+    /// answers go old.
+    func send(_ method: String, _ path: String, _ json: [String: Any]? = nil) async -> Bool {
+        guard !demo else { return true }
+        busy = true
+        problem = nil
+        defer { busy = false }
+        do {
+            let body = try json.map { try JSONSerialization.data(withJSONObject: $0) }
+            _ = try await LifeOS.shared.call(method, path, body: body)
+            Link.shared.touched("food")
+            return true
+        } catch {
+            problem = SettingsModel.say(error)
+            return false
+        }
+    }
+
     private func run<T>(_ work: () async throws -> T) async -> T? {
         busy = true
         problem = nil

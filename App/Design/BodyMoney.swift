@@ -208,6 +208,13 @@ struct MoneyScreen: View {
     @State private var showEmpty = UserDefaults.standard.bool(forKey: "empty")
     @State private var sheet: MoneySheet? = UserDefaults.standard.bool(forKey: "transfer")
         ? .transfer(exchange: false, cash: false) : nil
+    @State private var row: MoneyTransaction? = UserDefaults.standard.bool(forKey: "txedit")
+        ? MoneyModel.demoTransactions["r1"] : nil
+
+    /// A row of the month opens its editing sheet.
+    private func openRow(_ id: String) {
+        row = shell.money.transactions[id]
+    }
 
     private var m: MoneyModel.Snapshot { shell.money.month }
 
@@ -229,6 +236,7 @@ struct MoneyScreen: View {
                 }
             }
         }        .sheet(item: $sheet) { MoneySheetView(sheet: $0).setupSheet() }
+        .sheet(item: $row) { TransactionSheet(tx: $0).setupSheet() }
     }
 
     /// Each currency has its own total; they are never added together.
@@ -258,10 +266,13 @@ struct MoneyScreen: View {
             BlockTitle(title: "Последние")
             Card {
                 ForEach(Array(m.recent.enumerated()), id: \.element.id) { i, t in
-                    Row(leading: t.leading, title: t.title, subtitle: t.subtitle.isEmpty ? nil : t.subtitle,
-                        first: i == 0) {
-                        Text(t.value).font(Typo.row).foregroundStyle(t.income ? Palette.money : Palette.ink)
+                    Button { openRow(t.id) } label: {
+                        Row(leading: t.leading, title: t.title, subtitle: t.subtitle.isEmpty ? nil : t.subtitle,
+                            first: i == 0) {
+                            Text(t.value).font(Typo.row).foregroundStyle(t.income ? Palette.money : Palette.ink)
+                        }
                     }
+                    .buttonStyle(.plain)
                 }
             }
         }
@@ -277,10 +288,13 @@ struct MoneyScreen: View {
         if !m.incomes.isEmpty {
             Card {
                 ForEach(Array(m.incomes.enumerated()), id: \.element.id) { i, x in
-                    Row(leading: x.leading, title: x.title, subtitle: x.subtitle.isEmpty ? nil : x.subtitle,
-                        first: i == 0) {
-                        Text(x.value).font(Typo.row).foregroundStyle(Palette.money)
+                    Button { openRow(x.id) } label: {
+                        Row(leading: x.leading, title: x.title, subtitle: x.subtitle.isEmpty ? nil : x.subtitle,
+                            first: i == 0) {
+                            Text(x.value).font(Typo.row).foregroundStyle(Palette.money)
+                        }
                     }
+                    .buttonStyle(.plain)
                 }
             }
         }

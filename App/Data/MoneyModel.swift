@@ -107,6 +107,8 @@ final class MoneyModel {
     /// sheet's menus and the account of a parsed line.
     private(set) var accounts: [MoneyAccount] = []
     private(set) var categoryList: [MoneyCategory] = []
+    /// The rows of the month as served, by id, for their editing.
+    private(set) var transactions: [String: MoneyTransaction] = [:]
 
     private let demo: Bool
     private let link = Link.shared
@@ -118,6 +120,7 @@ final class MoneyModel {
             month = .demo
             accounts = Self.demoAccounts
             categoryList = Self.demoCategories
+            transactions = Self.demoTransactions
             phase = .shown
         }
     }
@@ -162,6 +165,7 @@ final class MoneyModel {
         if nothing && phase == .loading && link.offline { return }
 
         let cats = c ?? [], accs = a ?? [], txs = t ?? []
+        if let t { transactions = Dictionary(t.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }) }
         var s = Snapshot()
         s.monthName = Words.monthName(.now)
         if let r {
@@ -401,4 +405,19 @@ extension MoneyModel.Snapshot {
             ], perUsd: ["KZT": 505, "USD": 1, "EUR": 0.86, "BTC": 0.0000098]),
             budgets: categories.filter { $0.budget != nil })
     }()
+}
+
+extension MoneyModel {
+    /// The raw rows behind the demo's latest (the editing sheet reads them).
+    static let demoTransactions: [String: MoneyTransaction] = Dictionary(uniqueKeysWithValues: [
+        MoneyTransaction(id: "r1", type: "expense", date: "2026-11-09", time: "13:20", accountId: "kaspi",
+                         currency: "KZT", amount: 2400, categoryId: "cafe", merchant: "Капучино, сырник",
+                         name: "Кафе", status: "posted"),
+        MoneyTransaction(id: "r2", type: "expense", date: "2026-11-09", time: "09:05", accountId: "kaspi",
+                         currency: "KZT", amount: 1600, categoryId: "transport", merchant: "Яндекс Go",
+                         name: "Такси", status: "posted"),
+        MoneyTransaction(id: "r3", type: "expense", date: "2026-11-08", time: nil, accountId: "freedom",
+                         currency: "USD", amount: 3, categoryId: "subs", merchant: "iCloud+", name: "Подписка",
+                         status: "posted"),
+    ].map { ($0.id, $0) })
 }
