@@ -22,6 +22,8 @@ final class LifeOS {
 
     private let base = URL(string: "https://life-os.tarassov.me/api/v1/")!
     private let session: URLSession
+    /// The one renewal under way: calls that hit 401 together wait for it.
+    private let renewal = SingleFlight()
 
     private init() {
         let config = URLSessionConfiguration.default
@@ -138,7 +140,15 @@ final class LifeOS {
         return (data, response.value(forHTTPHeaderField: "Content-Type"))
     }
 
+    /// The session renewed once for everyone who needs it now: the server's
+    /// refresh token is single-use (of two racing refreshes only one gets
+    /// past, the other is 401 `revoked`) and the auth routes allow 10 calls a
+    /// minute, so the screens loading together must not each renew.
     private func renew() async throws {
+        try await renewal.run { try await self.renewOnce() }
+    }
+
+    private func renewOnce() async throws {
         let (_, refreshed) = try await send("POST", "auth/refresh", json: [:])
         if refreshed.statusCode >= 500 || refreshed.statusCode == 429 {
             throw Failure.api(status: refreshed.statusCode, code: "http_\(refreshed.statusCode)", message: "")
@@ -147,7 +157,29 @@ final class LifeOS {
         guard let login = Keychain.load() else { throw Failure.signedOut }
         let (_, signed) = try await send("POST", "auth/login",
                                          json: ["email": login.email, "password": login.password])
-        guard signed.statusCode == 200 else { throw Failure.signedOut }
+        switch Self.renewFailure(status: signed.statusCode) {
+        case nil: return
+        case .signedOut: throw Failure.signedOut
+        case .later:
+            // Rate limited or down: the login is still good, try again later.
+            throw Failure.api(status: signed.statusCode, code: "http_\(signed.statusCode)", message: "")
+        }
+    }
+
+    enum RenewFailure: Equatable {
+        /// The saved login was refused: the user has to sign in.
+        case signedOut
+        /// Too many tries or the server failing: the session may come back.
+        case later
+    }
+
+    /// What signing in again with the saved login answered.
+    nonisolated static func renewFailure(status: Int) -> RenewFailure? {
+        switch status {
+        case 200: nil
+        case 429, 500...: .later
+        default: .signedOut
+        }
     }
 
     private func send(_ method: String, _ path: String, json: [String: Any]?) async throws -> (Data, HTTPURLResponse) {
@@ -210,4 +242,19 @@ struct Action: Decodable, Identifiable {
     let summary: String
     let status: String
     let error: String?
+}
+
+/// One run of async work shared by everyone who asks while it is under way;
+/// the next ask after it ends starts a new run.
+@MainActor
+final class SingleFlight {
+    private var running: Task<Void, Error>?
+
+    func run(_ work: @escaping @MainActor () async throws -> Void) async throws {
+        if let running { return try await running.value }
+        let task = Task { try await work() }
+        running = task
+        defer { running = nil }
+        try await task.value
+    }
 }
