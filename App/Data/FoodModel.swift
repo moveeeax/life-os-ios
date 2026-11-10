@@ -95,7 +95,9 @@ final class FoodModel {
         let nothing = f == nil && w == nil && r == nil && i == nil
         if nothing && phase == .loading && link.offline { return }
 
-        var s = Snapshot()
+        // A source that failed keeps what it showed on this day; only a new
+        // day starts empty.
+        var s = servedDate == date ? served : Snapshot()
         if let f {
             s.kcal = f.totals.kcal
             s.protein = f.totals.proteinG
@@ -138,7 +140,8 @@ final class FoodModel {
         let grams = item.servings.first?.grams ?? 100
         let meal = Self.meal(at: Day.calendar.component(.hour, from: .now)).key
         let effect = Effect.foodEntry(date: servedDate, meal: meal, name: item.name,
-                                      kcal: item.kcal * grams / 100, proteinG: item.proteinG * grams / 100)
+                                      kcal: item.kcal * grams / 100, proteinG: item.proteinG * grams / 100,
+                                      fatG: item.fatG * grams / 100, carbsG: item.carbsG * grams / 100)
         let json: [String: Any] = ["date": servedDate, "meal": meal, "item_id": item.id, "grams": grams]
         write(Write("POST", "food/entries", json: json, effect: effect), effect)
     }
@@ -236,9 +239,11 @@ final class FoodModel {
             switch effect {
             case let .water(d, ml) where d == date:
                 s.waterMl = max(0, s.waterMl + ml)
-            case let .foodEntry(d, meal, name, kcal, protein) where d == date:
+            case let .foodEntry(d, meal, name, kcal, protein, fat, carbs) where d == date:
                 s.kcal += kcal
                 s.protein += protein
+                s.fat += fat ?? 0
+                s.carbs += carbs ?? 0
                 s.entries += 1
                 guard let i = s.meals.firstIndex(where: { $0.id == meal }) else { continue }
                 s.meals[i].kcal = (s.meals[i].kcal ?? 0) + Int(kcal.rounded())

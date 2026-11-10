@@ -268,7 +268,15 @@ struct AniScreen: View {
 
     /// Sends the field to her; kept while she still answers the last one.
     private func send() {
-        if dictation.listening { dictation.stop() }
+        if dictation.listening {
+            // The last words come after the microphone stops: wait for them.
+            Task {
+                let heard = await dictation.finish()
+                if !heard.isEmpty { text = heard }
+                send()
+            }
+            return
+        }
         let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !message.isEmpty, !shell.demo, AniTalk.canSend(chat.state) else { return }
         text = ""
@@ -281,7 +289,6 @@ struct AniScreen: View {
     /// the field, and it is sent when it stops.
     private func mic() {
         if dictation.listening {
-            withAnimation { dictation.stop() }
             send()
             return
         }

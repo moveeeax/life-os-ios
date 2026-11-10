@@ -71,6 +71,16 @@ final class Dictation {
         restore()
     }
 
+    /// Stops listening and waits, a second and a half at most, for the
+    /// recognizer's final words; what is heard by then.
+    func finish() async -> String {
+        stop()
+        for _ in 0..<15 where task != nil {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return text
+    }
+
     private func got(_ words: String?, final: Bool, failed: Bool) {
         if let words { text = words }
         if final || failed {

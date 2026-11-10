@@ -166,24 +166,31 @@ final class MoneyModel {
         let nothing = r == nil && c == nil && a == nil && b == nil && t == nil
         if nothing && phase == .loading && link.offline { return }
 
-        let cats = c ?? [], accs = a ?? [], txs = t ?? []
+        // A source that failed keeps what it showed this month: a failed
+        // report must not read as "no spending yet".
+        let cats = c ?? self.categoryList, accs = a ?? self.accounts
         if let t { transactions = Dictionary(t.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }) }
-        var s = Snapshot()
-        s.monthName = Words.monthName(.now)
+        let name = Words.monthName(.now)
+        var s = month.monthName == name ? month : Snapshot()
+        s.monthName = name
         if let r {
             s.totals = Self.totals(r, cats)
             s.categories = Self.categories(r, cats)
             s.budgets = Self.budgets(r, cats)
         }
-        s.todayLine = Self.todayLine(txs, today: today, yesterday: yesterday)
-        func row(_ tx: MoneyTransaction) -> Tx {
-            Self.row(tx, cats: cats, accounts: accs, today: today, yesterday: yesterday)
+        if let txs = t {
+            s.todayLine = Self.todayLine(txs, today: today, yesterday: yesterday)
+            func row(_ tx: MoneyTransaction) -> Tx {
+                Self.row(tx, cats: cats, accounts: accs, today: today, yesterday: yesterday)
+            }
+            s.recent = txs.filter { $0.type == "expense" }.prefix(5).map(row)
+            s.incomes = txs.filter { $0.type == "income" && $0.date >= first }.map(row)
         }
-        s.recent = txs.filter { $0.type == "expense" }.prefix(5).map(row)
-        s.incomes = txs.filter { $0.type == "income" && $0.date >= first }.map(row)
-        var decimals: [String: Int] = [:]
-        for x in cur ?? [] { decimals[x.code] = x.decimals }
-        s.balances = Self.balances(b ?? [], decimals: decimals, perUsd: rates)
+        if let b {
+            var decimals: [String: Int] = [:]
+            for x in cur ?? [] { decimals[x.code] = x.decimals }
+            s.balances = Self.balances(b, decimals: decimals, perUsd: rates)
+        }
 
         month = s
         if a != nil { self.accounts = accs }

@@ -140,6 +140,10 @@ final class SheetModel {
         let ticket = UUID()
         self.ticket = ticket
         mode = .parsing
+        // A spending row is locked to its account's currency: the accounts
+        // come first, or a row on a tenge account could go to a dollar one.
+        let accounts: Task<Void, Never>? = (kind == .auto || kind == .spend) && shell.money.accounts.isEmpty
+            ? Task { await shell.money.reload() } : nil
         meal = FoodModel.meal(at: shell.hour)
         let date = Day.string()
         var why: String?
@@ -147,6 +151,7 @@ final class SheetModel {
         switch kind {
         case .auto:
             let p = await parse.all(phrase, meal: meal.key, date: shell.food.date)
+            await accounts?.value
             guard ticket == self.ticket else { return }
             if let m = p.money { addMoney(m) }
             addFood(p.food)
@@ -162,6 +167,7 @@ final class SheetModel {
         case .spend:
             do {
                 let job = try await parse.money(phrase, date: date)
+                await accounts?.value
                 guard ticket == self.ticket else { return }
                 addMoney(job)
             } catch { why = Parse.words(error) }

@@ -94,6 +94,7 @@ struct WorkoutScreen: View {
         }
         .scrollIndicators(.hidden)
         .background(Palette.fog)
+        .onChange(of: model.endedElsewhere) { _, _ in withAnimation(.snappy) { shell.workout = false } }
         .sheet(isPresented: $adding) {
             ExercisePicker(title: "В тренировку") { e in
                 try? await model.add(exercise: e)

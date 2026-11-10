@@ -45,6 +45,8 @@ final class WorkoutModel {
     static let needsNetwork = "Нужна сеть, чтобы начать тренировку"
 
     private(set) var session: WorkoutSession?
+    /// Counts the sessions found finished elsewhere (on the site): the screen closes on each.
+    private(set) var endedElsewhere = 0
     private(set) var phase: Phase = .shown
     /// Why there is no session on screen, when start or resume failed.
     private(set) var problem: String?
@@ -140,7 +142,7 @@ final class WorkoutModel {
         defer { phase = .shown }
         do {
             let s: WorkoutSession = try await Link.shared.get("workout/sessions/\(sessionId)", fresh: fresh)
-            if s.finishedAt == nil { show(s) } else { clear() }
+            if s.finishedAt == nil { show(s) } else { clear(); endedElsewhere += 1 }
             await loadReadiness()
         } catch {
             fail(error)
@@ -152,7 +154,11 @@ final class WorkoutModel {
         guard !demo else { return }
         do {
             let s: WorkoutSession? = try await Link.shared.get("workout/sessions/active")
-            if let s { show(s) } else { clear() }
+            if let s { show(s) } else {
+                let had = session != nil
+                clear()
+                if had { endedElsewhere += 1 }
+            }
             await loadReadiness()
         } catch {
             fail(error)
@@ -208,6 +214,17 @@ final class WorkoutModel {
         guard !demo else { stopRest(); return }
         guard let session else { return }
         Link.shared.outbox.flush()
+        // The sets still in the outbox go first: a finished session would
+        // take them as late, or refuse them.
+        let mine = Set(session.exercises.map(\.id))
+        for _ in 0..<50 {
+            let waiting = Link.shared.outbox.effects.contains { e in
+                if case let .set(exercise, _, _, _, _) = e { return mine.contains(exercise) }
+                return false
+            }
+            guard waiting else { break }
+            try await Task.sleep(for: .milliseconds(300))
+        }
         let body = try JSONSerialization.data(withJSONObject: ["finish": true])
         do {
             _ = try await LifeOS.shared.call("PATCH", "workout/sessions/\(session.id)", body: body)

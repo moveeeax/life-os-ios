@@ -122,7 +122,7 @@ struct Parse {
     /// "присед 80 на 8", "присед 80 x 8", "присед 82,5×8": the exercise as
     /// written, the weight and the reps.
     nonisolated static func set(_ text: String) -> (name: String, kg: Double, reps: Int)? {
-        let pattern = #"^\s*(\D+?)\s+(\d+(?:[.,]\d+)?)\s*(?:на|x|х|×|\*)\s*(\d+)\s*$"#
+        let pattern = #"^\s*(\D+?)\s+(\d+(?:[.,]\d+)?)\s*(?:кг)?\s*(?:на|x|х|×|\*)\s*(\d+)\s*(?:раз|повтор[а-я]*)?\s*$"#
         guard let g = groups(pattern, in: text), g.count == 3,
               let kg = number(g[1]), let reps = Int(g[2]), reps > 0 else { return nil }
         let name = g[0].trimmingCharacters(in: .whitespaces).lowercased()
@@ -135,16 +135,22 @@ struct Parse {
         let t = text.lowercased().replacingOccurrences(of: "ё", with: "е").trimmingCharacters(in: .whitespaces)
         let n = groups(#"(\d+(?:[.,]\d+)?)"#, in: t).flatMap { number($0[0]) }
         let ml: Double?
+        let liters = t.contains("литр") || t.hasSuffix(" л") || t.hasSuffix("л") && n != nil
         if t.contains("пол-литр") || t.contains("пол литр") || t.contains("поллитр") {
             ml = 500
-        } else if t.contains("литр") || t.hasSuffix(" л") {
+        } else if t.contains("полтор") {
+            // "полтора литра" 1500, "полтора стакана" 375.
+            ml = t.contains("стакан") ? 375 : 1500
+        } else if t.contains("мл"), let n {
+            // "стакан 300 мл": the millilitres say it, not the glass.
+            ml = n
+        } else if liters {
             ml = (n ?? 1) * 1000
         } else if t.contains("стакан") {
             ml = (n ?? 1).rounded() * 250
-        } else if t.contains("мл"), let n {
-            ml = n
         } else if groups(#"^(\d+(?:[.,]\d+)?)$"#, in: t) != nil, let n {
-            ml = n >= 50 ? n : n.rounded() * 250
+            // A whole number under 50 counts glasses; "0,5" or "1,5" is litres.
+            if n >= 50 { ml = n } else if n != n.rounded() && n < 5 { ml = n * 1000 } else { ml = n.rounded() * 250 }
         } else {
             ml = nil
         }

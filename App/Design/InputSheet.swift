@@ -84,8 +84,12 @@ struct InputSheet: View {
     /// the field, and the phrase is parsed when it stops.
     private func mic() {
         if dictation.listening {
-            withAnimation { dictation.stop() }
-            if !model.text.isEmpty { submit() }
+            Task {
+                // The last words come after the microphone stops.
+                let heard = await dictation.finish()
+                if !heard.isEmpty { model.text = heard }
+                if !model.text.isEmpty { submit() }
+            }
             return
         }
         focus = false

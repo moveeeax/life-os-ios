@@ -29,6 +29,9 @@ struct ParseTests {
         #expect(Parse.set("присед 80 x 8")?.reps == 8)
         #expect(Parse.set("присед 82,5×8")?.kg == 82.5)
         #expect(Parse.set("вчера 3 подхода по") == nil)
+        #expect(Parse.set("присед 80 кг на 8")?.kg == 80)
+        #expect(Parse.set("жим 60кг x 10 раз")?.reps == 10)
+        #expect(Parse.set("тяга 100 на 5 повторов")?.name == "тяга")
     }
 
     @Test func water() {
@@ -41,6 +44,12 @@ struct ParseTests {
         #expect(Parse.water("пол-литра") == 500)
         #expect(Parse.water("1,5 литра") == 1500)
         #expect(Parse.water("привет") == nil)
+        #expect(Parse.water("полтора литра") == 1500)
+        #expect(Parse.water("полтора стакана") == 375)
+        #expect(Parse.water("0,5") == 500)
+        #expect(Parse.water("1,5") == 1500)
+        #expect(Parse.water("1,5л") == 1500)
+        #expect(Parse.water("стакан 300 мл") == 300)
     }
 
     @Test func measure() {

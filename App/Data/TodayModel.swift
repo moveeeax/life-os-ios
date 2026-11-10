@@ -183,6 +183,11 @@ final class TodayModel {
             s.protein = f.totals.proteinG
             s.kcalTarget = f.targets?.kcal
             s.proteinTarget = f.targets?.proteinG
+            // Food still in the outbox counts already, as it does on Food.
+            for case let .foodEntry(d, _, _, kcal, protein, _, _) in link.outbox.effects where d == date {
+                s.kcal = (s.kcal ?? 0) + kcal
+                s.protein = (s.protein ?? 0) + protein
+            }
             s.foodEntries = f.totals.entries
         }
         if let money = d?.money {

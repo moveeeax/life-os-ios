@@ -247,7 +247,8 @@ extension SheetModel {
             json["fat_g"] = s.fat
             json["carbs_g"] = s.carbs
         }
-        return (json, .foodEntry(date: date, meal: meal.key, name: line.name, kcal: s.kcal, proteinG: s.protein))
+        return (json, .foodEntry(date: date, meal: meal.key, name: line.name, kcal: s.kcal, proteinG: s.protein,
+                                fatG: s.fat, carbsG: s.carbs))
     }
 
     private func scaled(_ line: FoodParseLine, _ grams: Double?) -> (kcal: Double, protein: Double, fat: Double, carbs: Double) {
