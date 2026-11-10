@@ -126,6 +126,8 @@ final class TravelModel {
     /// Trips opened, by id, and their packing.
     private(set) var trips: [String: TripItem] = [:]
     private(set) var packing: [String: [TaskItem]] = [:]
+    private(set) var busy = false
+    private(set) var problem: String?
 
     private let demo: Bool
     private let link = Link.shared
@@ -144,14 +146,14 @@ final class TravelModel {
 
     var date: String { demo ? FoodModel.Snapshot.demoDate : Day.string() }
 
-    func reload() async {
+    func reload(fresh: Bool = false) async {
         guard !demo else { return }
         let ticket = UUID()
         self.ticket = ticket
         let date = Day.string()
-        async let t: [TripItem]? = fetch("travel/trips", ["limit": "50"])
-        async let c: [TravelCounter]? = fetch("travel/counters", ["date": date])
-        async let d: [TravelDocument]? = fetch("travel/documents")
+        async let t: [TripItem]? = fetch("travel/trips", ["limit": "50"], fresh: fresh)
+        async let c: [TravelCounter]? = fetch("travel/counters", ["date": date], fresh: fresh)
+        async let d: [TravelDocument]? = fetch("travel/documents", fresh: fresh)
         let (trips, counters, docs) = await (t, c, d)
         guard ticket == self.ticket else { return }
         if trips == nil && counters == nil && docs == nil && phase == .loading && link.offline { return }
@@ -159,9 +161,9 @@ final class TravelModel {
         phase = .shown
     }
 
-    func open(_ trip: TripItem) async {
+    func open(_ trip: TripItem, fresh: Bool = false) async {
         guard !demo else { return }
-        async let full: TripItem? = fetch("travel/trips/\(trip.id)", ["date": Day.string()])
+        async let full: TripItem? = fetch("travel/trips/\(trip.id)", ["date": Day.string()], fresh: fresh)
         async let pack: [TaskItem]? = fetch("tasks/items", ["trip": trip.id, "limit": "200"])
         let (f, p) = await (full, pack)
         if var f {
@@ -199,9 +201,29 @@ final class TravelModel {
         link.outbox.send(w)
     }
 
-    private func fetch<T: Decodable & Sendable>(_ path: String, _ q: [String: String] = [:]) async -> T? {
-        try? await link.get(path, q)
+    private func fetch<T: Decodable & Sendable>(_ path: String, _ q: [String: String] = [:],
+                                                fresh: Bool = false) async -> T? {
+        try? await link.get(path, q, fresh: fresh)
     }
+    /// Something new made online at once (POST `path`); true when the
+    /// server took it. The lists are read again past the cache.
+    func create(_ path: String, _ json: [String: Any], trip: TripItem? = nil) async -> Bool {
+        guard !demo else { return true }
+        busy = true
+        problem = nil
+        defer { busy = false }
+        do {
+            let body = try JSONSerialization.data(withJSONObject: json)
+            _ = try await LifeOS.shared.call("POST", path, body: body)
+            await reload(fresh: true)
+            if let trip { await open(trip, fresh: true) }
+            return true
+        } catch {
+            problem = SettingsModel.say(error)
+            return false
+        }
+    }
+
 
     // MARK: Building
 

@@ -31,7 +31,8 @@ struct TravelScreen: View {
 
     @ViewBuilder private var content: some View {
         if d.empty {
-            EmptyBlock(text: "Поездок пока нет. Их заводят на сайте, здесь видно план, сборы и дни по странам.")
+            EmptyBlock(text: "Поездок пока нет. У поездки есть план, сборы, контакты и моменты, а из пересечений границ считаются дни по странам.",
+                       action: "Поездка") { shell.travelSheet = .trip }
         }
         ForEach(d.now + d.coming) { t in
             Button { open = t } label: { tile(t) }.buttonStyle(.plain)
@@ -73,6 +74,22 @@ struct TravelScreen: View {
                     .buttonStyle(.plain)
                 }
             }
+        }
+
+        BlockTitle(title: "Записать")
+        Card {
+            Button { shell.travelSheet = .crossing } label: {
+                Row(title: "Пересечение границы", subtitle: "из них считаются дни по странам", first: true) {
+                    Image(systemName: "plus").foregroundStyle(Palette.ink2)
+                }
+            }
+            .buttonStyle(.plain)
+            Button { shell.travelSheet = .document } label: {
+                Row(title: "Документ", subtitle: "паспорт, виза, страховка со сроком") {
+                    Image(systemName: "plus").foregroundStyle(Palette.ink2)
+                }
+            }
+            .buttonStyle(.plain)
         }
     }
 
@@ -120,6 +137,7 @@ struct TripCard: View {
     let trip: TripItem
     @State private var moment = ""
     @State private var place = ""
+    @State private var adding: TravelSheet?
 
     private var model: TravelModel { shell.travel }
 
@@ -145,7 +163,7 @@ struct TripCard: View {
                 }
 
                 if let items = trip.items, !items.isEmpty {
-                    BlockTitle(title: "План")
+                    BlockTitle(title: "План", trailing: "Добавить") { adding = .item(trip) }
                     Card {
                         ForEach(Array(items.sorted { ($0.date, $0.time ?? "") < ($1.date, $1.time ?? "") }.enumerated()),
                                 id: \.element.id) { i, p in
@@ -167,8 +185,11 @@ struct TripCard: View {
                     }
                 }
 
+                if trip.items?.isEmpty ?? true {
+                    BlockTitle(title: "План", trailing: "Добавить") { adding = .item(trip) }
+                }
                 if let contacts = trip.contacts, !contacts.isEmpty {
-                    BlockTitle(title: "Контакты")
+                    BlockTitle(title: "Контакты", trailing: "Добавить") { adding = .contact(trip) }
                     Card {
                         ForEach(Array(contacts.enumerated()), id: \.element.id) { i, c in
                             Row(title: c.name, subtitle: [c.role, c.phone, c.email].filter { !$0.isEmpty }
@@ -178,6 +199,9 @@ struct TripCard: View {
                     }
                 }
 
+                if trip.contacts?.isEmpty ?? true {
+                    BlockTitle(title: "Контакты", trailing: "Добавить") { adding = .contact(trip) }
+                }
                 BlockTitle(title: "Моменты")
                 if let moments = trip.moments, !moments.isEmpty {
                     Card {
@@ -207,6 +231,12 @@ struct TripCard: View {
             .padding(.top, Space.s)
         }
         .task { await model.open(trip) }
+        .sheet(item: $adding) { s in
+            TravelSheetView(sheet: s)
+                .presentationDetents([.large])
+                .presentationCornerRadius(Radius.sheet)
+                .presentationBackground(Palette.paper)
+        }
     }
 
     private func icon(_ kind: String) -> String {

@@ -115,6 +115,9 @@ final class Shell {
     var medicalNew = false
     /// The topic Notes opens on, once (a learning topic from Learning).
     var notesTopic: String?
+    /// The new goal sheet, and the travel sheets (a trip, a document, a crossing).
+    var goalNew = false
+    var travelSheet: TravelSheet?
     /// The -load launch argument: the state every screen shows.
     let forcedLoad: Load?
     var signedIn: Bool
@@ -201,6 +204,8 @@ final class Shell {
         github = GithubModel(demo: demo)
         focus = FocusModel(demo: demo)
         medicalNew = d.bool(forKey: "medicalnew")
+        goalNew = d.bool(forKey: "goalnew")
+        if d.bool(forKey: "tripnew") { travelSheet = .trip }
         if d.bool(forKey: "entry") { freelanceSheet = .entry(deal: nil) }
         settings = SettingsModel(demo: demo)
         if d.bool(forKey: "note") { noteEditor = NoteEditor(note: d.bool(forKey: "new") ? nil : notes.notes.first) }
@@ -474,7 +479,9 @@ final class Shell {
         case .notes: return .context("Заметка")
         case .freelance: return .context("Запись")
         case .medical: return .context("Запись")
-        case .goals, .projects, .learning, .github, .travel, .settings: return .plus
+        case .goals: return .context("Цель")
+        case .travel: return .context("Поездка")
+        case .projects, .learning, .github, .settings: return .plus
         case nil: break
         }
         switch tab {
@@ -500,7 +507,9 @@ final class Shell {
             case .notes: noteEditor = NoteEditor(note: nil); return
             case .freelance: freelanceSheet = .entry(deal: nil); return
             case .medical: medicalNew = true; return
-            case .goals, .projects, .learning, .github, .travel, .settings, nil: break
+            case .goals: goalNew = true; return
+            case .travel: travelSheet = .trip; return
+            case .projects, .learning, .github, .settings, nil: break
             }
             switch tab {
             case .food: open(.food)
@@ -599,6 +608,20 @@ struct Root: View {
         }
         .sheet(item: $shell.freelanceSheet) { p in
             FreelanceSheetView(sheet: p)
+                .presentationDetents([.large])
+                .presentationCornerRadius(Radius.sheet)
+                .presentationDragIndicator(.visible)
+                .presentationBackground(Palette.paper)
+        }
+        .sheet(isPresented: $shell.goalNew) {
+            NewGoalSheet()
+                .presentationDetents([.large])
+                .presentationCornerRadius(Radius.sheet)
+                .presentationDragIndicator(.visible)
+                .presentationBackground(Palette.paper)
+        }
+        .sheet(item: $shell.travelSheet) { t in
+            TravelSheetView(sheet: t)
                 .presentationDetents([.large])
                 .presentationCornerRadius(Radius.sheet)
                 .presentationDragIndicator(.visible)

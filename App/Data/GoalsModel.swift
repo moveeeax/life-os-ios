@@ -82,6 +82,8 @@ final class GoalsModel {
     private(set) var goals: [GoalItem] = []
     /// Goals opened, by id.
     private(set) var details: [String: GoalDetail] = [:]
+    private(set) var busy = false
+    private(set) var problem: String?
 
     private let demo: Bool
     private let link = Link.shared
@@ -96,11 +98,12 @@ final class GoalsModel {
         }
     }
 
-    func reload() async {
+    func reload(fresh: Bool = false) async {
         guard !demo else { return }
         let ticket = UUID()
         self.ticket = ticket
-        let list: [GoalItem]? = try? await link.get("goals", ["status": "active", "date": Day.string(), "tz": Day.zone])
+        let list: [GoalItem]? = try? await link.get("goals", ["status": "active", "date": Day.string(), "tz": Day.zone],
+                                                    fresh: fresh)
         guard ticket == self.ticket else { return }
         if list == nil && phase == .loading && link.offline { return }
         goals = list ?? goals
@@ -112,6 +115,24 @@ final class GoalsModel {
         guard var d: GoalDetail = try? await link.get("goals/\(g.id)", ["date": Day.string(), "tz": Day.zone]) else { return }
         Self.apply(link.outbox.effects, goal: g.id, to: &d)
         details[g.id] = d
+    }
+
+    /// Something new made online at once (POST `path`); true when the
+    /// server took it. The lists are read again past the cache.
+    func create(_ path: String, _ json: [String: Any]) async -> Bool {
+        guard !demo else { return true }
+        busy = true
+        problem = nil
+        defer { busy = false }
+        do {
+            let body = try JSONSerialization.data(withJSONObject: json)
+            _ = try await LifeOS.shared.call("POST", path, body: body)
+            await reload(fresh: true)
+            return true
+        } catch {
+            problem = SettingsModel.say(error)
+            return false
+        }
     }
 
     /// A number goal's value today; shown at once in the goal's check-ins.

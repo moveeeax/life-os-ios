@@ -16,7 +16,8 @@ struct GoalsScreen: View {
                 ForEach(0..<3, id: \.self) { _ in Placeholder(height: 96) }
             default:
                 if model.goals.isEmpty {
-                    EmptyBlock(text: "Активных целей нет. Цели заводятся на сайте, здесь видно, как они идут.")
+                    EmptyBlock(text: "Активных целей нет. Цель может быть числом, шагами, счетчиком или ответом да или нет к сроку.",
+                               action: "Цель") { shell.goalNew = true }
                 } else {
                     ForEach(model.goals) { g in
                         Button { open = g } label: { GoalTile(goal: g) }.buttonStyle(.plain)
