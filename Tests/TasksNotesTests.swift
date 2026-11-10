@@ -185,5 +185,8 @@ private func task(_ id: String, due: String?, time: String? = nil, status: Strin
         #expect(SettingsModel.miLinkError("different_account").hasPrefix("Подтвержден другой"))
         #expect(SettingsModel.regionTitle("de") == "Европа")
         #expect(SettingsModel.scopeTitle("read") == "только чтение")
+        #expect(SettingsModel.syncWord("succeeded") == "успешно")
+        #expect(SettingsModel.syncWord("failed") == "с ошибкой")
+        #expect(SettingsModel.syncOK("succeeded") && !SettingsModel.syncOK("failed"))
     }
 }

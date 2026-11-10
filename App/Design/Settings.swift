@@ -83,10 +83,9 @@ struct SettingsScreen: View {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.body)
             }
             Row(title: "Последняя синхронизация",
-                subtitle: s.lastSync.map { SettingsModel.when($0.finishedAt) + " · " + ($0.status == "done" ? "успешно" : $0.status) }
-                    ?? "еще не было") {
-                action("Сейчас", busy: model.busy.contains("mi"), model.syncMi)
-            }
+                subtitle: s.lastSync.map { SettingsModel.when($0.finishedAt) + " · " + SettingsModel.syncWord($0.status) }
+                    ?? "еще не было") { EmptyView() }
+            syncRow
             Menu {
                 ForEach(SettingsModel.regions, id: \.code) { r in
                     Button(r.title) { model.setRegion(r.code) }
@@ -303,6 +302,51 @@ struct SettingsScreen: View {
     private var chevron: some View {
         Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink3)
     }
+
+    /// "Синхронизировать сейчас": the week asked from Xiaomi again, with
+    /// the run watched until it ends.
+    @ViewBuilder private var syncRow: some View {
+        let running = model.busy.contains("mi") || { if case .running = model.miSync { true } else { false } }()
+        Button(action: model.syncMi) {
+            HStack(spacing: Space.m) {
+                Group {
+                    if running {
+                        ProgressView()
+                    } else {
+                        Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 17, weight: .semibold))
+                    }
+                }
+                .frame(width: 24)
+                .foregroundStyle(Palette.ink)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(running ? "Идет синхронизация недели…" : "Синхронизировать сейчас")
+                        .font(Typo.bodyStrong).foregroundStyle(Palette.ink)
+                    if let note = syncNote {
+                        Text(note).font(Typo.meta).foregroundStyle(syncFailed ? Palette.alert : Palette.ink2)
+                    }
+                }
+                Spacer()
+            }
+            .padding(.vertical, Space.m)
+            .frame(minHeight: 52)
+            .overlay(alignment: .top) { Rectangle().fill(Palette.hairline).frame(height: 1) }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(running)
+    }
+
+    private var syncNote: String? {
+        switch model.miSync {
+        case .running: "данные за последние 7 дней, обычно минута-две"
+        case .finished(true): "готово, данные за неделю обновлены"
+        case .finished(false): "синхронизация закончилась ошибкой"
+        case .slow: "идет дольше обычного, результат появится выше"
+        case nil: "данные за последние 7 дней"
+        }
+    }
+
+    private var syncFailed: Bool { model.miSync == .finished(ok: false) }
 
     private func action(_ title: String, busy: Bool, _ run: @escaping () -> Void) -> some View {
         Button(action: run) {

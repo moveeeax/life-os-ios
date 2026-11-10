@@ -110,6 +110,15 @@ final class SettingsModel {
     private(set) var name: String?
     /// nil: the fitness module is off or the user may not sync.
     private(set) var mi: MiStatus?
+    /// A sync asked for here: under way (its run id), or how it ended.
+    private(set) var miSync: MiSync?
+
+    enum MiSync: Equatable {
+        case running(run: Int)
+        case finished(ok: Bool)
+        /// Still not finished after the wait; the server goes on with it.
+        case slow
+    }
     private(set) var miLink: MiLink = .idle
     private(set) var calendar: CalendarStatus?
     private(set) var github: GithubStatus?
@@ -211,12 +220,52 @@ final class SettingsModel {
         run("mi") { self.mi = try await self.ask("POST", "fitness/account/detect-region", json: [:]) }
     }
 
-    /// The last week asked from Xiaomi again.
+    /// The last week asked from Xiaomi again, then watched: GET
+    /// fitness/account every few seconds until its last finished run is this
+    /// one (or a later one), three minutes at most.
     func syncMi() {
+        if demo {
+            miSync = .running(run: 0)
+            Task {
+                try? await Task.sleep(for: .seconds(2))
+                miSync = .finished(ok: true)
+            }
+            return
+        }
+        guard !busy.contains("mi") else { return }
+        if case .running = miSync { return }
+        struct Queued: Decodable { let runId: Int }
         run("mi") {
-            _ = try await self.api.call("POST", "fitness/sync",
-                                        body: try JSONSerialization.data(withJSONObject: ["from": Day.string(-6), "to": Day.string()]))
-            self.problem = "Синхронизация поставлена в очередь: данные за неделю придут через минуту-другую."
+            let q: Queued = try await self.ask("POST", "fitness/sync",
+                                               json: ["from": Day.string(-6), "to": Day.string()])
+            self.miSync = .running(run: q.runId)
+            Task { await self.watchSync(q.runId) }
+        }
+    }
+
+    private func watchSync(_ run: Int) async {
+        for _ in 0..<45 {
+            try? await Task.sleep(for: .seconds(4))
+            guard miSync == .running(run: run) else { return }
+            guard let s: MiStatus = try? await ask("GET", "fitness/account") else { continue }
+            if let last = s.lastSync, last.id >= run {
+                mi = s
+                miSync = .finished(ok: Self.syncOK(last.status))
+                return
+            }
+        }
+        if miSync == .running(run: run) { miSync = .slow }
+    }
+
+    nonisolated static func syncOK(_ status: String) -> Bool { status == "succeeded" || status == "done" }
+
+    /// "успешно", "с ошибкой" for a finished run.
+    nonisolated static func syncWord(_ status: String) -> String {
+        switch status {
+        case "succeeded", "done": "успешно"
+        case "failed": "с ошибкой"
+        case "running", "queued": "идет"
+        default: status
         }
     }
 
