@@ -38,4 +38,21 @@ import Testing
         #expect(FocusModel.clock(1504) == "25:04")
         #expect(FocusModel.clock(3725) == "1:02:05")
     }
+
+    /// The note comes from GET today when the server sends it; a queued
+    /// write of it wins until it is sent.
+    @Test func noteFromTodayAndQueue() throws {
+        let with = try Wire.decode(TodayFocusPart.self, from: Data(#"{"data": {"focus": null, "note": "Тихо", "errors": []}}"#.utf8))
+        #expect(with.note == .some("Тихо"))
+        let none = try Wire.decode(TodayFocusPart.self, from: Data(#"{"data": {"focus": null, "note": null, "errors": []}}"#.utf8))
+        #expect(none.note == .some(nil))
+        let old = try Wire.decode(TodayFocusPart.self, from: Data(#"{"data": {"focus": null, "errors": []}}"#.utf8))
+        #expect(old.note == nil)
+        let queue = [Write("PUT", "today/note", json: ["date": "2026-11-10", "text": "раз"]),
+                     Write("PUT", "today/note", json: ["date": "2026-11-09", "text": "вчера"])]
+        #expect(FocusModel.queuedNote(queue, date: "2026-11-10") == "раз")
+        #expect(FocusModel.queuedNote(queue + [Write("DELETE", "today/note", query: ["date": "2026-11-10"])],
+                                      date: "2026-11-10") == "")
+        #expect(FocusModel.queuedNote([], date: "2026-11-10") == nil)
+    }
 }

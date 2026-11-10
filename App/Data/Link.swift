@@ -293,7 +293,25 @@ final class Outbox {
     /// What the queued writes change on screen. The write being sent stays
     /// in until the server has taken it: dropped earlier, a reload that comes
     /// back before the server has it would show the screen without it.
-    var effects: [Effect] { pending.compactMap(\.effect) }
+    var effects: [Effect] { pending.filter { !applied.contains($0.id) }.compactMap(\.effect) }
+
+    /// Queued writes the server has already applied while their answer is
+    /// still on the way (GET idempotency/seen): laid over a screen that
+    /// already has them, they would count twice.
+    private(set) var applied: Set<UUID> = []
+
+    /// Asks the server which queued writes it has applied. A server without
+    /// the route (or no network) leaves the overlay as it was.
+    func checkApplied() async {
+        guard let link else { return }
+        let ids = pending.prefix(100).map(\.id)
+        guard !ids.isEmpty else { applied = []; return }
+        let keys = ids.map(\.uuidString).joined(separator: ",")
+        guard let data = try? await link.call("GET", "idempotency/seen", ["keys": keys], nil, [:]),
+              let seen = try? Wire.decode([String].self, from: data) else { return }
+        let still = Set(pending.map(\.id))
+        applied = Set(seen.compactMap(UUID.init(uuidString:))).intersection(still)
+    }
 
     func flush() {
         guard !sending, !pending.isEmpty, link != nil else { return }
@@ -305,6 +323,7 @@ final class Outbox {
     func clear() {
         again?.cancel()
         pending = []
+        applied = []
         refused = nil
         save()
     }
@@ -330,6 +349,7 @@ final class Outbox {
                 guard started == link.generation else { return }
                 link.touched(write.path)
                 pending.removeFirst()
+                applied.remove(write.id)
                 save()
                 changed = true
                 refused = nil

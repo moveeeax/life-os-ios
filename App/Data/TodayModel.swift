@@ -170,6 +170,8 @@ final class TodayModel {
         async let me: Me? = email == nil ? try? LifeOS.shared.me() : nil
         let (d, f, r, a, h, w) = await (digest, food, ribbon, agenda, habits, weather)
         let (wk, m) = await (week, me)
+        // Asked after the day came: a write the day already holds is not laid over it again.
+        await link.outbox.checkApplied()
         guard ticket == self.ticket else { return }
         if let m { email = m.user.email }
         if let wk { self.week = wk }

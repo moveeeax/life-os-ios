@@ -15,9 +15,20 @@ struct DayFocus: Decodable, Sendable, Equatable {
     var missing: Bool?
 }
 
-/// GET today, only its focus.
-private struct TodayFocusPart: Decodable, Sendable {
+/// GET today, only its focus and the day's note.
+struct TodayFocusPart: Decodable, Sendable {
     let focus: DayFocus?
+    /// nil when the server does not send the field (before life-os-cpp
+    /// feat/ios-server-basics); `.some(nil)` when the day has no note.
+    let note: String??
+
+    private enum CodingKeys: String, CodingKey { case focus, note }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        focus = try c.decodeIfPresent(DayFocus.self, forKey: .focus)
+        note = c.contains(.note) ? .some(try c.decodeIfPresent(String.self, forKey: .note)) : nil
+    }
 }
 
 /// GET now/focus-stats: minutes of focus this week and by day.
@@ -43,8 +54,8 @@ struct FocusStats: Decodable, Sendable, Equatable {
 /// POST today/focus/done {date, done} (a task focus closes its task too),
 /// DELETE today/focus {date}, PUT today/note {date, text}, DELETE
 /// today/note {date}, POST now/focus-sessions {started_at, ended_at,
-/// minutes, label}. The server has no read of the day's note, so the line
-/// written here is kept on this device (UserDefaults) to show it again.
+/// minutes, label}. The day's note comes in GET today as `note`; a server
+/// without that field leaves the line kept on this device (UserDefaults).
 @MainActor
 @Observable
 final class FocusModel {
@@ -85,7 +96,29 @@ final class FocusModel {
             focus = f
         }
         if let st { stats = st }
-        note = defaults.string(forKey: Self.noteKey(date)) ?? note
+        if let queued = Self.queuedNote(link.outbox.pending, date: date) {
+            note = queued
+        } else if let part, let server = part.note {
+            note = server ?? ""
+            defaults.set(server, forKey: Self.noteKey(date))
+        } else {
+            note = defaults.string(forKey: Self.noteKey(date)) ?? note
+        }
+    }
+
+    /// The day's note as the last queued write leaves it ("" for a removal),
+    /// nil when no write of it waits.
+    nonisolated static func queuedNote(_ pending: [Write], date: String) -> String? {
+        var text: String?
+        for w in pending where w.path == "today/note" {
+            if w.method == "DELETE", w.query["date"] == date { text = "" }
+            if w.method == "PUT", let body = w.body,
+               let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+               json["date"] as? String == date {
+                text = json["text"] as? String ?? ""
+            }
+        }
+        return text
     }
 
     /// A focus set or replaced: a task or a goal by id, or a line.

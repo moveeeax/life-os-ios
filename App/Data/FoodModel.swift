@@ -90,6 +90,8 @@ final class FoodModel {
         async let recent: [FoodItem]? = fetch("food/recent")
         async let items: [FoodItem]? = fetch("food/items", ["limit": "50"])
         let (f, w, r, i) = await (food, water, recent, items)
+        // Asked after the day came: a write the day already holds is not laid over it again.
+        await link.outbox.checkApplied()
         guard ticket == self.ticket else { return }
 
         let nothing = f == nil && w == nil && r == nil && i == nil
