@@ -164,6 +164,7 @@ final class Shell {
     private(set) var github: GithubModel
     private(set) var focus: FocusModel
     private(set) var library: ExerciseLibrary
+    private(set) var foodSetup: FoodSetup
     private(set) var settings: SettingsModel
     /// The data layer: `Link.shared` in the app, a test's own in tests.
     let link: Link
@@ -205,6 +206,7 @@ final class Shell {
         github = GithubModel(demo: demo)
         focus = FocusModel(demo: demo)
         library = ExerciseLibrary(demo: demo)
+        foodSetup = FoodSetup(demo: demo)
         medicalNew = d.bool(forKey: "medicalnew")
         goalNew = d.bool(forKey: "goalnew")
         if d.bool(forKey: "tripnew") { travelSheet = .trip }
@@ -411,6 +413,7 @@ final class Shell {
         github = GithubModel(demo: false)
         focus = FocusModel(demo: false)
         library = ExerciseLibrary(demo: false)
+        foodSetup = FoodSetup(demo: false)
         notesTopic = nil
         medicalNew = false
         settings = SettingsModel(demo: false)

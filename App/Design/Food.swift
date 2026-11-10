@@ -5,6 +5,9 @@ struct FoodScreen: View {
     @State private var part = UserDefaults.standard.bool(forKey: "plan") ? 1 : 0
     @State private var scanning = false
     @State private var scanProblem: String?
+    @State private var goals = UserDefaults.standard.bool(forKey: "foodgoals")
+    @State private var newProduct = false
+    @State private var editing: FoodItem?
 
     private var model: FoodModel { shell.food }
     private var day: FoodModel.Snapshot { model.day }
@@ -27,6 +30,9 @@ struct FoodScreen: View {
             }
         }
         .task { await model.reload() }
+        .sheet(isPresented: $goals) { FoodGoalsSheet().setupSheet() }
+        .sheet(isPresented: $newProduct) { ProductSheet(item: nil).setupSheet() }
+        .sheet(item: $editing) { ProductSheet(item: $0).setupSheet() }
     }
 
     // MARK: Diary
@@ -110,6 +116,7 @@ struct FoodScreen: View {
     /// Without one (the profile is not complete) the number alone.
     @ViewBuilder private var hero: some View {
         let kcal = Int(day.kcal.rounded())
+        // The day against its goal; a tap opens the goals.
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(Num.int(kcal)).font(Typo.hero).foregroundStyle(Palette.ink)
             Text(day.kcalTarget.map { "/ \(Num.int($0)) ккал" } ?? "ккал")
@@ -118,8 +125,14 @@ struct FoodScreen: View {
             if let t = day.kcalTarget {
                 Text(kcal <= t ? "осталось \(Num.int(t - kcal))" : "сверх \(Num.int(kcal - t))")
                     .font(Typo.meta).foregroundStyle(Palette.ink2)
+            } else {
+                Text("задать цель").font(Typo.meta.weight(.semibold)).foregroundStyle(Palette.ink)
             }
         }
+        .contentShape(Rectangle())
+        .onTapGesture { goals = true }
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Цели питания")
         if let t = day.kcalTarget {
             Progress(value: t > 0 ? min(1, day.kcal / Double(t)) : 0, tint: Palette.food, height: 4)
         }
@@ -173,17 +186,43 @@ struct FoodScreen: View {
 
     /// The person's own products; "+" writes one serving to the meal of now.
     @ViewBuilder private var products: some View {
+        Card {
+            Button { goals = true } label: {
+                Row(title: "Цели питания", subtitle: goalsNote, first: true) {
+                    Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Palette.ink3)
+                }
+            }
+            .buttonStyle(.plain)
+        }
+        BlockTitle(title: "Свои продукты", trailing: "Новый") { newProduct = true }
         if day.products.isEmpty {
-            EmptyBlock(text: "Своих продуктов пока нет. Их заводят на сайте, в разделе Еда.")
+            EmptyBlock(text: "Своих продуктов пока нет. Продукт пишется на 100 г или 100 мл и добавляется в еду в одно касание.",
+                       action: "Новый продукт") { newProduct = true }
         } else {
             Card {
                 ForEach(Array(day.products.enumerated()), id: \.element.id) { i, item in
                     Row(title: item.name, subtitle: productNote(item), first: i == 0) {
                         PlusButton { withAnimation(.snappy) { model.add(item) } }
                     }
+                    .contextMenu {
+                        Button("Изменить", systemImage: "pencil") { editing = item }
+                        Button("Удалить", systemImage: "trash", role: .destructive) {
+                            Task { if await shell.foodSetup.deleteItem(item.id) { await model.reload() } }
+                        }
+                    }
                 }
             }
         }
+    }
+
+    /// "2 000 ккал · белок 120 г · вода 2 л".
+    private var goalsNote: String {
+        var parts: [String] = []
+        if let k = day.kcalTarget { parts.append("\(Num.int(k)) ккал") }
+        if let p = day.proteinTarget { parts.append("белок \(p) г") }
+        parts.append("вода " + Num.dec(Double(day.waterGoalMl) / 1000) + " л")
+        return parts.isEmpty ? "не заданы" : parts.joined(separator: " · ")
     }
 
     /// "Простоквашино · 121 ккал / 100 г".

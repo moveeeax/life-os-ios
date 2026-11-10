@@ -40,6 +40,7 @@ shots=(
   food          "-tab food -hour 14"
   food-plan     "-tab food -plan 1 -hour 15"
   food-empty    "-tab food -load empty -hour 8"
+  food-goals    "-tab food -foodgoals 1"
   body          "-tab body -wants 0"
   body-ani      "-tab body -wants 1"
   workout       "-tab body -workout 1"

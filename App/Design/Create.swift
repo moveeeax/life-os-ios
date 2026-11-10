@@ -17,6 +17,30 @@ struct FormField: View {
     }
 }
 
+/// A number with its name on the left and its unit on the right: the
+/// field keeps saying what it is once it is filled.
+struct FormNumber: View {
+    let title: String
+    let unit: String
+    @Binding var text: String
+    var keyboard: UIKeyboardType = .decimalPad
+
+    var body: some View {
+        HStack(spacing: Space.s) {
+            Text(title).font(Typo.body).foregroundStyle(Palette.ink)
+            Spacer(minLength: Space.s)
+            TextField("–", text: $text)
+                .keyboardType(keyboard)
+                .multilineTextAlignment(.trailing)
+                .font(Typo.row).foregroundStyle(Palette.ink)
+                .frame(maxWidth: 110)
+            Text(unit).font(Typo.meta).foregroundStyle(Palette.ink3)
+        }
+        .padding(.horizontal, Space.l).frame(minHeight: 52)
+        .background(Palette.fog, in: RoundedRectangle(cornerRadius: Radius.field, style: .continuous))
+    }
+}
+
 /// A day (and maybe a time) picked on the fog.
 struct FormDate: View {
     let title: String
