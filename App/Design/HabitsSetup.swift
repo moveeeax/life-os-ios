@@ -26,6 +26,8 @@ struct HabitItem: Decodable, Sendable, Identifiable, Equatable {
 struct MetricSeries: Decodable, Sendable, Identifiable, Equatable {
     let id: String
     let label: String
+    /// The label in Russian (life-os-cpp feat/ios-small-api); absent before.
+    var labelRu: String? = nil
     let unit: String
     /// A day with a value counts by itself: no goal needed.
     let presence: Bool
@@ -84,7 +86,8 @@ final class HabitsSetup {
 
     // MARK: Words
 
-    /// The catalog's English labels of the common series, in Russian.
+    /// The series' name in Russian: the server's `label_ru`, else the common
+    /// series named here, else the catalog's English label.
     nonisolated static func seriesTitle(_ s: MetricSeries) -> String {
         let names = [
             "fitness:steps": "Шаги", "fitness:distance": "Дистанция", "fitness:active_minutes": "Активные минуты",
@@ -96,6 +99,7 @@ final class HabitsSetup {
             "food:fiber": "Клетчатка", "food:sugar": "Сахар", "food:salt": "Соль", "food:water": "Вода",
             "habits:mood": "Настроение", "tape:waist": "Талия",
         ]
+        if let ru = s.labelRu, !ru.isEmpty { return ru }
         return names[s.id] ?? s.label
     }
 

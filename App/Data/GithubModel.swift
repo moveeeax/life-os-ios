@@ -5,11 +5,20 @@ import Observation
 
 /// A repository as the last sync saw it, with what needs attention.
 struct GithubRepo: Decodable, Sendable, Identifiable, Equatable {
-    /// One rule that fires: its id and the server's English line.
+    /// One rule that fires: its id, the server's English line and, on a
+    /// newer server, what fired as a code with its numbers.
     struct Item: Decodable, Sendable, Equatable {
         /// checks, alerts, prs, issues, hygiene or stale.
         let rule: String
         let detail: String
+        /// failing_checks, open_alerts, open_prs, open_issues, missing_basics,
+        /// never_pushed or no_recent_push; absent before the field existed.
+        var code: String? = nil
+        var branch: String? = nil
+        var count: Int? = nil
+        /// description, license, readme.
+        var missing: [String]? = nil
+        var months: Int? = nil
     }
 
     let fullName: String
@@ -186,6 +195,29 @@ final class GithubModel {
         case "hygiene": "Гигиена"
         case "stale": "Заброшен"
         default: rule
+        }
+    }
+
+    /// The rule's line in Russian: from the item's code and numbers when the
+    /// server sends them, else from the repository's own counts.
+    nonisolated static func detail(_ item: GithubRepo.Item, _ r: GithubRepo) -> String {
+        switch item.code {
+        case "failing_checks": return "падают на " + (item.branch ?? r.defaultBranch ?? "основной ветке")
+        case "open_alerts" where item.count != nil:
+            return Words.plural(item.count!, "открытый алерт", "открытых алерта", "открытых алертов")
+        case "open_prs" where item.count != nil:
+            return Words.plural(item.count!, "открытый PR", "открытых PR", "открытых PR")
+        case "open_issues" where item.count != nil:
+            return Words.plural(item.count!, "открытый issue", "открытых issue", "открытых issues")
+        case "missing_basics" where item.missing != nil:
+            let words = item.missing!.map { m in
+                switch m { case "description": "описания"; case "license": "лицензии"; case "readme": "README"; default: m }
+            }
+            return words.isEmpty ? "все на месте" : "нет " + words.joined(separator: ", ")
+        case "never_pushed": return "ни одного пуша: в архив?"
+        case "no_recent_push" where item.months != nil:
+            return Words.plural(item.months!, "месяц", "месяца", "месяцев") + " без пушей: в архив?"
+        default: return detail(item.rule, r)
         }
     }
 

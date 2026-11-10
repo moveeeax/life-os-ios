@@ -49,6 +49,8 @@ final class FakeAPI {
             throw LifeOS.Failure.api(status: 400, code: "invalid_body", message: "")
         }
         switch (m, path) {
+        // A server before the unified parse: "Сам пойму" runs the three.
+        case ("POST", "parse"): throw LifeOS.Failure.api(status: 404, code: "not_found", message: "")
         case ("POST", "food/parse"): return Data(#"{"data": {"id": "f1", "status": "queued"}}"#.utf8)
         case ("POST", "money/parse"): return Data(#"{"data": {"id": "m1", "status": "queued"}}"#.utf8)
         case ("POST", "tasks/parse"): return Data(#"{"data": {"id": "t1", "status": "queued"}}"#.utf8)

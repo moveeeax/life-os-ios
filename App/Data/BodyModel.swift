@@ -14,13 +14,17 @@ import Observation
 @MainActor
 @Observable
 final class BodyModel {
-    /// The steps goal when no habit follows the steps (the API has no
-    /// goal of its own for them).
+    /// The steps goal when none is set anywhere.
     nonisolated static let stepsGoal = 8000
     /// The goal of the habit on fitness:steps, when there is one.
     private(set) var stepsHabitGoal: Int?
-    /// The steps goal shown: the habit's, else the default.
-    var stepsTarget: Int { stepsHabitGoal ?? Self.stepsGoal }
+    /// GET fitness/goals (life-os-cpp feat/ios-small-api): the person's own
+    /// steps goal, nil while unset or on a server without the route.
+    private(set) var stepsOwnGoal: Int?
+    /// The steps goal shown: the person's own, else the habit's, else the default.
+    var stepsTarget: Int { Self.stepsTarget(own: stepsOwnGoal, habit: stepsHabitGoal) }
+
+    nonisolated static func stepsTarget(own: Int?, habit: Int?) -> Int { own ?? habit ?? stepsGoal }
 
     /// The readiness to train, in words.
     struct Readiness: Equatable {
@@ -137,8 +141,10 @@ final class BodyModel {
         async let active: WorkoutActive?? = fetch("workout/sessions/active")
         async let readiness: WorkoutReadiness? = fetch("workout/readiness")
         async let habits: [HabitItem]? = fetch("habits", ["tz": Day.zone])
+        async let goals: FitnessGoals? = fetch("fitness/goals")
         let (su, sl, bo, ta) = await (summary, sleep, body, tape)
         if let h = await habits { stepsHabitGoal = Self.stepsGoal(h) }
+        if let g = await goals { stepsOwnGoal = g.stepsSet ? g.steps : nil }
         let (ro, se, ac, re) = await (routines, sessions, active, readiness)
         guard ticket == self.ticket else { return }
 

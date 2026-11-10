@@ -115,7 +115,7 @@ struct RepoTile: View {
                 HStack(spacing: 6) {
                     Circle().fill(item.rule == "checks" || item.rule == "alerts" ? Palette.alert : Palette.ink3)
                         .frame(width: 6, height: 6)
-                    Text(GithubModel.ruleTitle(item.rule) + ": " + GithubModel.detail(item.rule, repo))
+                    Text(GithubModel.ruleTitle(item.rule) + ": " + GithubModel.detail(item, repo))
                         .font(Typo.meta).foregroundStyle(Palette.ink)
                     if repo.tasks?[item.rule] != nil {
                         Image(systemName: "checklist").font(.system(size: 11)).foregroundStyle(Palette.ink2)
@@ -160,7 +160,7 @@ struct RepoCard: View {
                         ForEach(Array(repo.attention.enumerated()), id: \.element.rule) { i, item in
                             VStack(alignment: .leading, spacing: Space.s) {
                                 Row(title: GithubModel.ruleTitle(item.rule),
-                                    subtitle: GithubModel.detail(item.rule, repo), first: i == 0) { EmptyView() }
+                                    subtitle: GithubModel.detail(item, repo), first: i == 0) { EmptyView() }
                                 HStack(spacing: Space.s) {
                                     if repo.tasks?[item.rule] != nil {
                                         Text("Задача есть").font(Typo.meta).foregroundStyle(Palette.ink2)

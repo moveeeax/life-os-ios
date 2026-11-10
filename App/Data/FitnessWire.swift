@@ -146,3 +146,12 @@ struct WorkoutSession: Decodable, Sendable, Identifiable, Equatable {
     let finishedAt: String?
     let exercises: [Exercise]
 }
+
+// MARK: GET fitness/goals (schema FitnessGoals)
+
+/// The person's daily steps goal: `steps` in effect (8000 while unset),
+/// `stepsSet` false while it is the default.
+struct FitnessGoals: Decodable, Sendable, Equatable {
+    let steps: Int
+    let stepsSet: Bool
+}
