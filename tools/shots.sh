@@ -24,6 +24,8 @@ shots=(
   tasks         "-place tasks"
   goals         "-place goals"
   travel        "-place travel"
+  freelance     "-place freelance"
+  freelance-entry "-place freelance -entry 1"
   notes         "-place notes"
   settings      "-place settings"
   note          "-place notes -note 1"

@@ -27,7 +27,7 @@ enum Tab: String, CaseIterable, Identifiable {
 
 /// A section without a tab, opened over the tab in front with its own back.
 enum Place: String, Identifiable {
-    case tasks, goals, travel, notes, settings
+    case tasks, goals, travel, freelance, notes, settings
     var id: String { rawValue }
 
     var title: String {
@@ -35,6 +35,7 @@ enum Place: String, Identifiable {
         case .tasks: "Задачи"
         case .goals: "Цели"
         case .travel: "Поездки"
+        case .freelance: "Freelance"
         case .notes: "Заметки"
         case .settings: "Настройки"
         }
@@ -104,6 +105,8 @@ final class Shell {
     var place: Place?
     /// The note being written.
     var noteEditor: NoteEditor?
+    /// The practice's entry or new deal sheet.
+    var freelanceSheet: FreelanceSheet?
     /// The -load launch argument: the state every screen shows.
     let forcedLoad: Load?
     var signedIn: Bool
@@ -144,6 +147,7 @@ final class Shell {
     private(set) var notes: NotesModel
     private(set) var goals: GoalsModel
     private(set) var travel: TravelModel
+    private(set) var freelance: FreelanceModel
     private(set) var settings: SettingsModel
     /// The data layer: `Link.shared` in the app, a test's own in tests.
     let link: Link
@@ -179,6 +183,8 @@ final class Shell {
         notes = NotesModel(demo: demo)
         goals = GoalsModel(demo: demo)
         travel = TravelModel(demo: demo)
+        freelance = FreelanceModel(demo: demo)
+        if d.bool(forKey: "entry") { freelanceSheet = .entry(deal: nil) }
         settings = SettingsModel(demo: demo)
         if d.bool(forKey: "note") { noteEditor = NoteEditor(note: d.bool(forKey: "new") ? nil : notes.notes.first) }
         if demo { cues = AniCues.demo(wants: forcedWants == true) }
@@ -198,6 +204,7 @@ final class Shell {
             case .notes: (notes.phase, notes.notes.isEmpty)
             case .goals: (goals.phase, goals.goals.isEmpty)
             case .travel: (travel.phase, travel.day.empty)
+            case .freelance: (freelance.phase, freelance.day.empty)
             case .settings: (settings.phase, false)
             }
             if phase == .loading { return .loading }
@@ -283,7 +290,8 @@ final class Shell {
         async let g: Void = self.notes.reload()
         async let h: Void = self.goals.reload()
         async let i: Void = self.travel.reload()
-        _ = await (a, b, c, d, e, f, g, h, i)
+        async let j: Void = self.freelance.reload()
+        _ = await (a, b, c, d, e, f, g, h, i, j)
         updateCues()
     }
 
@@ -365,8 +373,10 @@ final class Shell {
         notes = NotesModel(demo: false)
         goals = GoalsModel(demo: false)
         travel = TravelModel(demo: false)
+        freelance = FreelanceModel(demo: false)
         settings = SettingsModel(demo: false)
         place = nil
+        freelanceSheet = nil
         noteEditor = nil
         cues = []
         lastToday = nil
@@ -431,6 +441,7 @@ final class Shell {
         switch place {
         case .tasks: return .context("Задача")
         case .notes: return .context("Заметка")
+        case .freelance: return .context("Запись")
         case .goals, .travel, .settings: return .plus
         case nil: break
         }
@@ -455,6 +466,7 @@ final class Shell {
             switch place {
             case .tasks: open(.task); return
             case .notes: noteEditor = NoteEditor(note: nil); return
+            case .freelance: freelanceSheet = .entry(deal: nil); return
             case .goals, .travel, .settings, nil: break
             }
             switch tab {
@@ -517,6 +529,7 @@ struct Root: View {
                     case .tasks: TasksScreen()
                     case .goals: GoalsScreen()
                     case .travel: TravelScreen()
+                    case .freelance: FreelanceScreen()
                     case .notes: NotesScreen()
                     case .settings: SettingsScreen()
                     }
@@ -543,6 +556,13 @@ struct Root: View {
         .sheet(item: $shell.sheet) { _ in
             Group { if let input = shell.input { InputSheet(model: input) } }
                 .presentationDetents([.medium, .large])
+                .presentationCornerRadius(Radius.sheet)
+                .presentationDragIndicator(.visible)
+                .presentationBackground(Palette.paper)
+        }
+        .sheet(item: $shell.freelanceSheet) { p in
+            FreelanceSheetView(sheet: p)
+                .presentationDetents([.large])
                 .presentationCornerRadius(Radius.sheet)
                 .presentationDragIndicator(.visible)
                 .presentationBackground(Palette.paper)
@@ -743,7 +763,8 @@ struct SectionsMenu: View {
                         shell.menu = false
                         withAnimation(.snappy) { shell.workout = false; shell.place = s.place }
                     } label: {
-                        Row(title: s.title, subtitle: s.note.isEmpty ? nil : s.note, first: i == 0) {
+                        let note = s.place == .freelance ? shell.freelance.menuNote : s.note
+                        Row(title: s.title, subtitle: note.isEmpty ? nil : note, first: i == 0) {
                             Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(Palette.ink3)
                         }

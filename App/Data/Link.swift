@@ -225,6 +225,13 @@ enum Effect: Codable, Equatable, Sendable {
     case goalCheckin(goal: String, date: String, value: Double)
     /// A moment written into a trip.
     case tripMoment(trip: String, tempId: String, date: String, text: String, place: String)
+    /// An income or an expense of the practice, shown under `tempId` until sent.
+    case freelanceEntry(tempId: String, kind: String, date: String, amount: Double, currency: String,
+                       client: String?, deal: String?, note: String)
+    /// A deal moved to another stage.
+    case dealStage(id: String, stage: String)
+    /// A next step of a deal: a task with its deal_id.
+    case dealStep(deal: String, tempId: String, title: String)
 }
 
 /// Writes made in the moment: shown at once by the screen that made them,

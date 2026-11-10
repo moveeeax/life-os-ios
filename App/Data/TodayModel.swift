@@ -308,7 +308,8 @@ final class TodayModel {
                 : "\(trip.name): сейчас"
         }
         return [Section(place: .tasks, note: tasks), Section(place: .goals, note: goals),
-                Section(place: .travel, note: travel), Section(place: .notes, note: "")]
+                Section(place: .travel, note: travel), Section(place: .freelance, note: ""),
+                Section(place: .notes, note: "")]
     }
 
     private func fetch<T: Decodable & Sendable>(_ path: String, _ q: [String: String] = [:]) async -> T? {
@@ -430,6 +431,7 @@ extension TodayModel.Snapshot {
             .init(place: .tasks, note: "3 на сегодня, 1 просрочена, входящих 5"),
             .init(place: .goals, note: "AWS Solutions Architect: 64%"),
             .init(place: .travel, note: "Тбилиси через 18 дней"),
+            .init(place: .freelance, note: ""),
             .init(place: .notes, note: ""),
         ])
 

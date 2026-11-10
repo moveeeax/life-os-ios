@@ -89,17 +89,18 @@ private let report = try! Wire.decode(MoneyReport.self, from: Data("""
     @Test func sectionsFromDigest() {
         let d = try! Wire.decode(TodayDigest.self, from: fixtureDigest)
         let s = TodayModel.sections(d)
-        #expect(s.map(\.title) == ["Задачи", "Цели", "Поездки", "Заметки"])
-        #expect(s.map(\.place) == [.tasks, .goals, .travel, .notes])
+        #expect(s.map(\.title) == ["Задачи", "Цели", "Поездки", "Freelance", "Заметки"])
+        #expect(s.map(\.place) == [.tasks, .goals, .travel, .freelance, .notes])
         #expect(s[0].note == "3 на сегодня, 1 просрочена, входящих 5")
         #expect(s[1].note == "AWS SAA: 64%")
         #expect(s[2].note == "Тбилиси через 18 дней")
         #expect(s[3].note == "")
+        #expect(s[4].note == "")
     }
 
     @Test func sectionsWithoutModules() {
         let d = try! Wire.decode(TodayDigest.self, from: "{\"data\":{\"focus\":null,\"errors\":[]}}".data(using: .utf8)!)
-        #expect(TodayModel.sections(d).map(\.title) == ["Задачи", "Цели", "Поездки", "Заметки"])
+        #expect(TodayModel.sections(d).map(\.title) == ["Задачи", "Цели", "Поездки", "Freelance", "Заметки"])
         #expect(TodayModel.sections(d).allSatisfy { $0.note == "" })
     }
 
@@ -168,9 +169,9 @@ private let report = try! Wire.decode(MoneyReport.self, from: Data("""
 
     @Test func demoMatchesDesign() {
         let s = TodayModel.Snapshot.demo.sections
-        #expect(s.map(\.title) == ["Задачи", "Цели", "Поездки", "Заметки"])
+        #expect(s.map(\.title) == ["Задачи", "Цели", "Поездки", "Freelance", "Заметки"])
         #expect(s.map(\.note) == ["3 на сегодня, 1 просрочена, входящих 5", "AWS Solutions Architect: 64%",
-                                  "Тбилиси через 18 дней", ""])
+                                  "Тбилиси через 18 дней", "", ""])
         #expect(TodayModel(demo: true).email == "michael@tarassov.me")
     }
 }
