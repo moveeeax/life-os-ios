@@ -112,8 +112,10 @@ struct TodayScreen: View {
         }
 
         if !d.habits.isEmpty {
-            BlockTitle(title: "Привычки", trailing: habitsCount)
+            BlockTitle(title: "Привычки", trailing: habitsCount + " · настроить") { shell.habitsOpen = true }
             habits
+        } else {
+            BlockTitle(title: "Привычки", trailing: "Завести") { shell.habitsOpen = true }
         }
     }
 

@@ -20,6 +20,7 @@ shots=(
   today-loading "-tab today -load loading"
   today-offline "-tab today -load offline -hour 14"
   fan           "-tab today -fan 1"
+  habits        "-tab today -habits 1"
   menu          "-tab today -menu 1 -still 1 -wants 1"
   tasks         "-place tasks"
   goals         "-place goals"
