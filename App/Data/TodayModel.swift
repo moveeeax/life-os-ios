@@ -309,6 +309,7 @@ final class TodayModel {
         }
         return [Section(place: .tasks, note: tasks), Section(place: .goals, note: goals),
                 Section(place: .travel, note: travel), Section(place: .freelance, note: ""),
+                Section(place: .medical, note: ""),
                 Section(place: .notes, note: "")]
     }
 
@@ -432,6 +433,7 @@ extension TodayModel.Snapshot {
             .init(place: .goals, note: "AWS Solutions Architect: 64%"),
             .init(place: .travel, note: "Тбилиси через 18 дней"),
             .init(place: .freelance, note: ""),
+            .init(place: .medical, note: ""),
             .init(place: .notes, note: ""),
         ])
 

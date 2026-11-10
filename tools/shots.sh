@@ -26,6 +26,8 @@ shots=(
   travel        "-place travel"
   freelance     "-place freelance"
   freelance-entry "-place freelance -entry 1"
+  medical       "-place medical"
+  medical-new   "-place medical -medicalnew 1"
   notes         "-place notes"
   settings      "-place settings"
   note          "-place notes -note 1"

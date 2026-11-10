@@ -165,6 +165,8 @@ enum Freshness {
         case "goals": return ["goals", "today"]
         case "travel": return ["travel", "today"]
         case "practice": return ["practice"]
+        case "medical": return ["medical"]
+        case "files": return ["files", "medical", "travel"]
         case "workout": return ["workout", "now/day"]
         case "fitness": return path.hasPrefix("fitness/measurements") ? ["fitness/measurements"] : ["fitness"]
         case "now", "today": return ["now", "today"]
