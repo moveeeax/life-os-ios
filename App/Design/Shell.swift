@@ -159,6 +159,7 @@ final class Shell {
     private(set) var medical: MedicalModel
     private(set) var projects: ProjectsModel
     private(set) var github: GithubModel
+    private(set) var focus: FocusModel
     private(set) var settings: SettingsModel
     /// The data layer: `Link.shared` in the app, a test's own in tests.
     let link: Link
@@ -198,6 +199,7 @@ final class Shell {
         medical = MedicalModel(demo: demo)
         projects = ProjectsModel(demo: demo)
         github = GithubModel(demo: demo)
+        focus = FocusModel(demo: demo)
         medicalNew = d.bool(forKey: "medicalnew")
         if d.bool(forKey: "entry") { freelanceSheet = .entry(deal: nil) }
         settings = SettingsModel(demo: demo)
@@ -313,7 +315,8 @@ final class Shell {
         async let k: Void = self.medical.reload()
         async let l: Void = self.projects.reload()
         async let m: Void = self.github.reload()
-        _ = await (a, b, c, d, e, f, g, h, i, j, k, l, m)
+        async let n: Void = self.focus.reload()
+        _ = await (a, b, c, d, e, f, g, h, i, j, k, l, m, n)
         updateCues()
     }
 
@@ -399,6 +402,7 @@ final class Shell {
         medical = MedicalModel(demo: false)
         projects = ProjectsModel(demo: false)
         github = GithubModel(demo: false)
+        focus = FocusModel(demo: false)
         notesTopic = nil
         medicalNew = false
         settings = SettingsModel(demo: false)

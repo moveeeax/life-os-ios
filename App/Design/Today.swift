@@ -90,6 +90,8 @@ struct TodayScreen: View {
 
         if let cue = shell.cue(for: .today) { AniCueLine(cue: cue) }
 
+        if day == 1 { FocusBlock() }
+
         BlockTitle(title: "Дальше", trailing: "все задачи") {
             withAnimation(.snappy) { shell.place = .tasks }
         }

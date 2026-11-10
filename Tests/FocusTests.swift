@@ -1,0 +1,41 @@
+import Foundation
+import Testing
+@testable import LifeOS
+
+@MainActor struct FocusTests {
+    @Test func focusDecodesFromToday() throws {
+        struct Part: Decodable { let focus: DayFocus? }
+        let p = try Wire.decode(Part.self, from: Data("""
+        {"data": {"focus": {"date": "2026-11-10", "kind": "task", "ref_id": "t1", "text": null, "done": false,
+          "missing": false}, "errors": []}}
+        """.utf8))
+        #expect(p.focus?.refId == "t1")
+        let none = try Wire.decode(Part.self, from: Data(#"{"data": {"focus": null, "errors": []}}"#.utf8))
+        #expect(none.focus == nil)
+        let s = try Wire.decode(FocusStats.self, from: Data("""
+        {"data": {"week_minutes": 380, "days": [{"date": "2026-11-10", "minutes": 50}], "hours": [0],
+          "longest_minutes": 95, "sessions": 6}}
+        """.utf8))
+        #expect(s.weekMinutes == 380)
+    }
+
+    @Test func overlayOnlyForItsDay() {
+        var f: DayFocus?
+        FocusModel.apply([.focusSet(date: "2026-11-10", kind: "text", ref: nil, text: "EKS"),
+                          .focusDone(date: "2026-11-10", done: true),
+                          .focusSet(date: "2026-11-09", kind: "text", ref: nil, text: "вчера")],
+                         date: "2026-11-10", to: &f)
+        #expect(f?.text == "EKS")
+        #expect(f?.done == true)
+        FocusModel.apply([.focusCleared(date: "2026-11-10")], date: "2026-11-10", to: &f)
+        #expect(f == nil)
+    }
+
+    @Test func words() {
+        #expect(FocusModel.minutes(380) == "6 ч 20 мин")
+        #expect(FocusModel.minutes(120) == "2 ч")
+        #expect(FocusModel.minutes(45) == "45 мин")
+        #expect(FocusModel.clock(1504) == "25:04")
+        #expect(FocusModel.clock(3725) == "1:02:05")
+    }
+}

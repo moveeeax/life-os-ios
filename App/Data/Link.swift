@@ -236,6 +236,10 @@ enum Effect: Codable, Equatable, Sendable {
     case projectStatus(id: String, status: String)
     /// A step of a project or a course: a task with its project_id.
     case projectStep(project: String, tempId: String, title: String, area: String)
+    /// The day's focus set (`ref` a task or goal id, or `text` a line), ticked, or taken off.
+    case focusSet(date: String, kind: String, ref: String?, text: String?)
+    case focusDone(date: String, done: Bool)
+    case focusCleared(date: String)
 }
 
 /// Writes made in the moment: shown at once by the screen that made them,
