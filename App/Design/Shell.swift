@@ -27,7 +27,7 @@ enum Tab: String, CaseIterable, Identifiable {
 
 /// A section without a tab, opened over the tab in front with its own back.
 enum Place: String, Identifiable {
-    case tasks, goals, projects, learning, travel, freelance, medical, notes, settings
+    case tasks, goals, projects, learning, github, travel, freelance, medical, notes, settings
     var id: String { rawValue }
 
     var title: String {
@@ -36,6 +36,7 @@ enum Place: String, Identifiable {
         case .goals: "Цели"
         case .projects: "Проекты"
         case .learning: "Учеба"
+        case .github: "GitHub"
         case .travel: "Поездки"
         case .freelance: "Freelance"
         case .medical: "Медархив"
@@ -157,6 +158,7 @@ final class Shell {
     private(set) var freelance: FreelanceModel
     private(set) var medical: MedicalModel
     private(set) var projects: ProjectsModel
+    private(set) var github: GithubModel
     private(set) var settings: SettingsModel
     /// The data layer: `Link.shared` in the app, a test's own in tests.
     let link: Link
@@ -195,6 +197,7 @@ final class Shell {
         freelance = FreelanceModel(demo: demo)
         medical = MedicalModel(demo: demo)
         projects = ProjectsModel(demo: demo)
+        github = GithubModel(demo: demo)
         medicalNew = d.bool(forKey: "medicalnew")
         if d.bool(forKey: "entry") { freelanceSheet = .entry(deal: nil) }
         settings = SettingsModel(demo: demo)
@@ -220,6 +223,7 @@ final class Shell {
             case .medical: (medical.phase, medical.day.empty)
             case .projects: (projects.phase, projects.projects.isEmpty)
             case .learning: (projects.phase, false)
+            case .github: (github.phase, false)
             case .settings: (settings.phase, false)
             }
             if phase == .loading { return .loading }
@@ -308,7 +312,8 @@ final class Shell {
         async let j: Void = self.freelance.reload()
         async let k: Void = self.medical.reload()
         async let l: Void = self.projects.reload()
-        _ = await (a, b, c, d, e, f, g, h, i, j, k, l)
+        async let m: Void = self.github.reload()
+        _ = await (a, b, c, d, e, f, g, h, i, j, k, l, m)
         updateCues()
     }
 
@@ -393,6 +398,7 @@ final class Shell {
         freelance = FreelanceModel(demo: false)
         medical = MedicalModel(demo: false)
         projects = ProjectsModel(demo: false)
+        github = GithubModel(demo: false)
         notesTopic = nil
         medicalNew = false
         settings = SettingsModel(demo: false)
@@ -464,7 +470,7 @@ final class Shell {
         case .notes: return .context("Заметка")
         case .freelance: return .context("Запись")
         case .medical: return .context("Запись")
-        case .goals, .projects, .learning, .travel, .settings: return .plus
+        case .goals, .projects, .learning, .github, .travel, .settings: return .plus
         case nil: break
         }
         switch tab {
@@ -490,7 +496,7 @@ final class Shell {
             case .notes: noteEditor = NoteEditor(note: nil); return
             case .freelance: freelanceSheet = .entry(deal: nil); return
             case .medical: medicalNew = true; return
-            case .goals, .projects, .learning, .travel, .settings, nil: break
+            case .goals, .projects, .learning, .github, .travel, .settings, nil: break
             }
             switch tab {
             case .food: open(.food)
@@ -553,6 +559,7 @@ struct Root: View {
                     case .goals: GoalsScreen()
                     case .projects: ProjectsScreen()
                     case .learning: LearningScreen()
+                    case .github: GithubScreen()
                     case .travel: TravelScreen()
                     case .freelance: FreelanceScreen()
                     case .medical: MedicalScreen()
@@ -801,7 +808,8 @@ struct SectionsMenu: View {
                         let note = s.place == .freelance ? shell.freelance.menuNote
                             : s.place == .medical ? shell.medical.menuNote
                             : s.place == .projects ? shell.projects.projectsNote
-                            : s.place == .learning ? shell.projects.learningNote : s.note
+                            : s.place == .learning ? shell.projects.learningNote
+                            : s.place == .github ? shell.github.menuNote : s.note
                         Row(title: s.title, subtitle: note.isEmpty ? nil : note, first: i == 0) {
                             Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(Palette.ink3)

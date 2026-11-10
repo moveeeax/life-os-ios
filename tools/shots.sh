@@ -25,6 +25,7 @@ shots=(
   goals         "-place goals"
   projects      "-place projects"
   learning      "-place learning"
+  github        "-place github"
   travel        "-place travel"
   freelance     "-place freelance"
   freelance-entry "-place freelance -entry 1"
