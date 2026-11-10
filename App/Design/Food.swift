@@ -14,9 +14,9 @@ struct FoodScreen: View {
     private var model: FoodModel { shell.food }
     private var day: FoodModel.Snapshot { model.day }
 
-    /// The site has no meal plan: "План" is the design's proposal and shows
-    /// on the example day only.
-    private var pills: [String] { shell.demo ? ["Дневник", "План", "Продукты"] : ["Дневник", "Продукты"] }
+    /// "План" shows when the server has the meal plan module (food/plan).
+    private var pills: [String] { model.plan.available ? ["Дневник", "План", "Продукты"] : ["Дневник", "Продукты"] }
+    @State private var planEditor = UserDefaults.standard.bool(forKey: "planedit")
     private var shown: String { pills.indices.contains(part) ? pills[part] : pills[0] }
 
     var body: some View {
@@ -36,6 +36,7 @@ struct FoodScreen: View {
         .sheet(isPresented: $newProduct) { ProductSheet(item: nil).setupSheet() }
         .sheet(item: $editing) { ProductSheet(item: $0).setupSheet() }
         .sheet(item: $meal) { MealSheet(meal: $0).setupSheet() }
+        .sheet(isPresented: $planEditor) { PlanSheet(date: model.plan.date).setupSheet() }
     }
 
     // MARK: Diary
@@ -239,46 +240,105 @@ struct FoodScreen: View {
 
     // MARK: Plan
 
-    /// The site has no meal plan yet. Proposed: the day by the clock, each meal
-    /// a line with its calories; what is eaten is ticked from the diary, what is
-    /// next is one tap to log as planned.
+    /// The day by the clock, each meal a line with its calories; what the
+    /// diary has is ticked, the rest is one tap to log as planned. Below, the
+    /// week's templates by their calories.
     @ViewBuilder private var plan: some View {
+        let p = model.plan
+        let rows = p.rows
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text("2 100").font(Typo.hero).foregroundStyle(Palette.ink)
+            Text(Num.int(FoodPlanModel.kcal(rows))).font(Typo.hero).foregroundStyle(Palette.ink)
             Text("ккал по плану").font(Typo.number(17, .medium)).foregroundStyle(Palette.ink3)
         }
-        Text("Белок 140 г · рабочий день · Пн–Пт одинаково").font(Typo.meta).foregroundStyle(Palette.ink2)
+        Text(planNote(p)).font(Typo.meta).foregroundStyle(Palette.ink2)
 
-        AniLine(text: "Следующий по плану перекус в 16:30. Напомню за 10 минут.", action: nil, mood: .fine)
+        if let next = rows.first(where: { !planEaten($0) }) {
+            AniLine(text: "Дальше по плану: \(next.title.lowercased()) в \(FoodPlanModel.clock(next.time)).",
+                    action: nil, mood: .fine)
+        }
 
-        Card {
-            ForEach(Array(FoodModel.demoPlan.enumerated()), id: \.offset) { i, p in
-                Row(leading: p.time, title: p.title, subtitle: "\(p.kcal) ккал", first: i == 0) {
-                    if p.eaten {
-                        Image(systemName: "checkmark").font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.food)
-                            .frame(width: Radius.tap, height: Radius.tap)
-                    } else {
-                        Text("Готово").font(Typo.meta.weight(.semibold)).foregroundStyle(Palette.ink)
-                            .padding(.horizontal, 12).frame(height: 34)
-                            .overlay(Capsule().strokeBorder(Palette.ink, lineWidth: 1.5))
+        if rows.isEmpty {
+            EmptyBlock(text: "На этот день плана нет. Составь его для дня недели или только на сегодня.",
+                       action: "Составить") { planEditor = true }
+        } else {
+            Card {
+                ForEach(Array(rows.enumerated()), id: \.offset) { i, r in
+                    Row(leading: FoodPlanModel.clock(r.time), title: r.title, subtitle: planSub(r), first: i == 0) {
+                        if planEaten(r) {
+                            Image(systemName: "checkmark").font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.food)
+                                .frame(width: Radius.tap, height: Radius.tap)
+                        } else {
+                            Button { model.addPlanned(r) } label: {
+                                Text("Готово").font(Typo.meta.weight(.semibold)).foregroundStyle(Palette.ink)
+                                    .padding(.horizontal, 12).frame(height: 34)
+                                    .overlay(Capsule().strokeBorder(Palette.ink, lineWidth: 1.5))
+                                    .frame(minHeight: Radius.tap).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Записать \(r.title) как в плане")
+                        }
                     }
                 }
             }
+            Button("Изменить план") { planEditor = true }
+                .font(Typo.meta.weight(.semibold)).foregroundStyle(Palette.ink)
+                .frame(minHeight: Radius.tap)
         }
 
         BlockTitle(title: "Неделя")
-        HStack(spacing: 6) {
-            ForEach(Array(["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].enumerated()), id: \.offset) { i, d in
+        let today = FoodPlanModel.weekday(p.date)
+        let sums = (1...7).map { FoodPlanModel.kcal(p.template($0)?.meals ?? []) }
+        let top = max(sums.max() ?? 0, 1)
+        HStack(alignment: .bottom, spacing: 6) {
+            ForEach(0..<7, id: \.self) { i in
                 VStack(spacing: 6) {
-                    Text(d).font(Typo.caption).foregroundStyle(i == 0 ? Palette.ink : Palette.ink2)
                     RoundedRectangle(cornerRadius: 8)
-                        .fill(i == 0 ? Palette.food : (i >= 5 ? Palette.food.opacity(0.35) : Palette.food.opacity(0.6)))
-                        .frame(height: i >= 5 ? 34 : 44)
+                        .fill(sums[i] == 0 ? Palette.line : Palette.food.opacity(i + 1 == today ? 1 : 0.5))
+                        .frame(height: sums[i] == 0 ? 6 : 14 + 30 * CGFloat(sums[i]) / CGFloat(top))
+                    Text(FoodPlanModel.weekdays[i]).font(Typo.caption)
+                        .foregroundStyle(i + 1 == today ? Palette.ink : Palette.ink2)
                 }
                 .frame(maxWidth: .infinity)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("\(FoodPlanModel.weekdays[i]): \(sums[i] == 0 ? "без плана" : "\(sums[i]) ккал")")
             }
         }
-        Text("Сб и Вс: свободные дни, план 2 400 ккал").font(Typo.meta).foregroundStyle(Palette.ink2)
+        .frame(height: 70, alignment: .bottom)
+        if let w = weekNote(sums) {
+            Text(w).font(Typo.meta).foregroundStyle(Palette.ink2)
+        }
+    }
+
+    /// The diary has the row's meal (queued writes too), or the server says so.
+    private func planEaten(_ r: FoodPlanRow) -> Bool {
+        (r.eaten ?? false) || model.eaten(r.meal)
+    }
+
+    private func planSub(_ r: FoodPlanRow) -> String {
+        let meal = FoodModel.order.first { $0.key == r.meal }?.title ?? r.meal
+        return "\(meal) · \(Num.int(Int(r.kcal.rounded()))) ккал" + (r.proteinG.map { " · белок \(Num.int(Int($0.rounded()))) г" } ?? "")
+    }
+
+    /// "Белок 140 г · план дня недели", "только на этот день".
+    private func planNote(_ p: FoodPlanModel) -> String {
+        var parts: [String] = []
+        if let protein = FoodPlanModel.protein(p.rows) { parts.append("Белок \(Num.int(protein)) г") }
+        if !p.rows.isEmpty {
+            let w = FoodPlanModel.weekdays[FoodPlanModel.weekday(p.date) - 1]
+            parts.append(p.ownDay ? "свой план на этот день" : "план на каждый \(w)")
+        }
+        return parts.isEmpty ? "Плана пока нет" : parts.joined(separator: " · ")
+    }
+
+    /// "Сб и Вс: 2 400 ккал" when the weekend differs from the weekdays.
+    private func weekNote(_ sums: [Int]) -> String? {
+        let planned = sums.filter { $0 > 0 }
+        guard !planned.isEmpty else { return "Шаблонов по дням недели еще нет." }
+        if Set(planned).count == 1 { return "Каждый день с планом: \(Num.int(planned[0])) ккал" }
+        if Set(sums[0..<5]).count == 1, sums[5] == sums[6], sums[5] != sums[0], sums[5] > 0 {
+            return "Сб и Вс: \(Num.int(sums[5])) ккал, будни: \(Num.int(sums[0])) ккал"
+        }
+        return nil
     }
 
     @ViewBuilder private var empty: some View {

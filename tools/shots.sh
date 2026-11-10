@@ -40,6 +40,7 @@ shots=(
   note-new      "-place notes -note 1 -new 1"
   food          "-tab food -hour 14"
   food-plan     "-tab food -plan 1 -hour 15"
+  food-plan-edit "-tab food -plan 1 -planedit 1"
   food-empty    "-tab food -load empty -hour 8"
   food-goals    "-tab food -foodgoals 1"
   body          "-tab body -wants 0"

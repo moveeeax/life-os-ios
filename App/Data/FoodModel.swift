@@ -58,6 +58,9 @@ final class FoodModel {
     /// The day's diary rows as served, by meal key, for their editing.
     private(set) var diary: [String: [FoodDay.Entry]] = [:]
 
+    /// The "План" pill's meal plan.
+    let plan: FoodPlanModel
+
     private let demo: Bool
     private let link = Link.shared
     private var ticket = UUID()
@@ -67,6 +70,7 @@ final class FoodModel {
 
     init(demo: Bool) {
         self.demo = demo
+        plan = FoodPlanModel(demo: demo)
         if demo {
             served = .demo
             servedDate = Snapshot.demoDate
@@ -89,7 +93,8 @@ final class FoodModel {
         async let water: FoodWater? = fetch("food/water", q)
         async let recent: [FoodItem]? = fetch("food/recent")
         async let items: [FoodItem]? = fetch("food/items", ["limit": "50"])
-        let (f, w, r, i) = await (food, water, recent, items)
+        async let planned: Void = plan.reload(date: date)
+        let (f, w, r, i, _) = await (food, water, recent, items, planned)
         // Asked after the day came: a write the day already holds is not laid over it again.
         await link.outbox.checkApplied()
         guard ticket == self.ticket else { return }
@@ -171,6 +176,21 @@ final class FoodModel {
         } catch {
             return "Не получилось добавить продукт"
         }
+    }
+
+    /// A planned meal written to the diary as planned: its name and numbers,
+    /// to its own meal.
+    func addPlanned(_ row: FoodPlanRow) {
+        let effect = Effect.foodEntry(date: servedDate, meal: row.meal, name: row.title, kcal: row.kcal,
+                                      proteinG: row.proteinG ?? 0)
+        var json: [String: Any] = ["date": servedDate, "meal": row.meal, "name": row.title, "kcal": row.kcal]
+        if let p = row.proteinG { json["protein_g"] = p }
+        write(Write("POST", "food/entries", json: json, effect: effect), effect)
+    }
+
+    /// The meal has something in the diary, the queued writes included.
+    func eaten(_ meal: String) -> Bool {
+        !(day.meals.first { $0.id == meal }?.names.isEmpty ?? true)
     }
 
     /// A barcode as the API takes it: 1 to 20 digits.
