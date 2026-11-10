@@ -206,6 +206,8 @@ struct MoneyScreen: View {
     @State private var part = UserDefaults.standard.string(forKey: "part").flatMap(Int.init) ?? 0
     /// Empty accounts shown under the list (folded by default; -empty 1 opens them).
     @State private var showEmpty = UserDefaults.standard.bool(forKey: "empty")
+    @State private var sheet: MoneySheet? = UserDefaults.standard.bool(forKey: "transfer")
+        ? .transfer(exchange: false, cash: false) : nil
 
     private var m: MoneyModel.Snapshot { shell.money.month }
 
@@ -226,7 +228,7 @@ struct MoneyScreen: View {
                 default: spending
                 }
             }
-        }
+        }        .sheet(item: $sheet) { MoneySheetView(sheet: $0).setupSheet() }
     }
 
     /// Each currency has its own total; they are never added together.
@@ -318,14 +320,25 @@ struct MoneyScreen: View {
                 }
             }
         }
-        // No flow for these yet (see the handoff): text, as in the design.
-        HStack(spacing: Space.s) {
-            ForEach(["Перевод", "Обмен", "Снять наличные"], id: \.self) { s in
-                Text(s).font(Typo.callout).foregroundStyle(Palette.ink)
-                    .padding(.horizontal, 14).frame(height: 44)
-                    .background(Palette.paper, in: Capsule())
+        // Each opens its sheet; an exchange is a transfer between currencies.
+        let actions: [(String, MoneySheet)] = [
+            ("Перевод", .transfer(exchange: false, cash: false)), ("Обмен", .transfer(exchange: true, cash: false)),
+            ("Снять наличные", .transfer(exchange: false, cash: true)), ("Новый счет", .account),
+        ]
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: Space.s) {
+                ForEach(actions, id: \.0) { title, s in
+                    Button { sheet = s } label: {
+                        Text(title).font(Typo.callout).foregroundStyle(Palette.ink)
+                            .padding(.horizontal, 14).frame(height: 44)
+                            .background(Palette.paper, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
             }
+            .padding(.horizontal, Space.edge)
         }
+        .padding(.horizontal, -Space.edge)
     }
 
     private func accountRow(_ a: MoneyModel.Acc, first: Bool) -> some View {
@@ -337,6 +350,7 @@ struct MoneyScreen: View {
     @ViewBuilder private var budgets: some View {
         ForEach(m.budgets) { c in
             let b = c.budget ?? 0
+            Button { if let cat = shell.money.categoryList.first(where: { $0.id == c.id }) { sheet = .budget(cat) } } label: {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(c.title).font(Typo.body).foregroundStyle(Palette.ink)
@@ -348,6 +362,26 @@ struct MoneyScreen: View {
                 Progress(value: b > 0 ? c.spent / b : 1, tint: Palette.money, height: 5)
             }
             .padding(.vertical, Space.xs)
+            .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        let budgeted = Set(m.budgets.map(\.id))
+        let without = shell.money.categoryList.filter {
+            $0.kind == "expense" && !$0.archived && $0.budgetMax == nil && !budgeted.contains($0.id)
+        }
+        if !without.isEmpty {
+            BlockTitle(title: "Без бюджета")
+            Card {
+                ForEach(Array(without.enumerated()), id: \.element.id) { i, cat in
+                    Button { sheet = .budget(cat) } label: {
+                        Row(title: cat.name, first: i == 0) {
+                            Image(systemName: "plus").foregroundStyle(Palette.ink2)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
         }
         if let cue = shell.cue(for: .money) { AniCueLine(cue: cue) }
     }
