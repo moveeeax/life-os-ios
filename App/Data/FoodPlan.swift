@@ -30,6 +30,13 @@ struct FoodPlanTemplate: Decodable, Sendable, Equatable {
     let meals: [FoodPlanRow]
 }
 
+/// GET, PUT and DELETE food/plan (schema FoodPlanDay): the day's rows and
+/// where they come from, `day` (its own plan), `template` or `none`.
+struct FoodPlanDay: WholeAnswer, Sendable {
+    let data: [FoodPlanRow]
+    let source: String?
+}
+
 // MARK: Model
 
 /// The "План" pill of Food: the day's meal plan by the clock (the day's own,
@@ -51,6 +58,8 @@ final class FoodPlanModel {
     /// Seven templates, Monday first; a weekday without one has no meals.
     private(set) var week: [FoodPlanTemplate] = []
     private(set) var date = ""
+    /// FoodPlanDay.source; nil before the server sent it.
+    private(set) var source: String?
     private(set) var busy = false
     private(set) var problem: String?
 
@@ -71,10 +80,11 @@ final class FoodPlanModel {
         guard !demo else { return }
         let q = ["date": date, "tz": Day.zone]
         do {
-            async let day: [FoodPlanRow] = link.get("food/plan", q, fresh: fresh)
+            async let day: FoodPlanDay = link.get("food/plan", q, fresh: fresh)
             async let templates: [FoodPlanTemplate] = link.get("food/plan/template", [:], fresh: fresh)
             let (d, t) = try await (day, templates)
-            rows = d.sorted { $0.time < $1.time }
+            rows = d.data.sorted { $0.time < $1.time }
+            source = d.source
             week = t
             self.date = date
             available = true
@@ -87,6 +97,7 @@ final class FoodPlanModel {
 
     /// The day follows its own plan rather than its weekday's template.
     var ownDay: Bool {
+        if let source { return source == "day" }
         guard let t = template(Self.weekday(date)) else { return !rows.isEmpty }
         return Self.strip(rows) != Self.strip(t.meals)
     }
@@ -106,7 +117,10 @@ final class FoodPlanModel {
             let body = try JSONSerialization.data(withJSONObject: json)
             _ = try await LifeOS.shared.call("PUT", path, body: body)
             link.touched("food/plan")
-            await reload(date: date, fresh: true)
+            // Applied here rather than read again at once: life-os-cpp 1.62.0
+            // answers GET from the replica, which may not have the write yet.
+            let day = Self.afterSave(meals, weekday: weekday, date: date, rows: rows, source: source, week: week)
+            (rows, source, week) = (day.rows, day.source, day.week)
             return true
         } catch {
             problem = Self.say(error)
@@ -122,9 +136,43 @@ final class FoodPlanModel {
         do {
             _ = try await LifeOS.shared.call("DELETE", "food/plan", query: ["date": date])
             link.touched("food/plan")
-            await reload(date: date, fresh: true)
+            let t = template(Self.weekday(date))?.meals ?? []
+            rows = Self.ticked(t, from: rows)
+            source = t.isEmpty ? "none" : "template"
         } catch {
             problem = Self.say(error)
+        }
+    }
+
+    // MARK: After a write
+
+    struct Written: Equatable {
+        var rows: [FoodPlanRow]
+        var source: String?
+        var week: [FoodPlanTemplate]
+    }
+
+    /// The plan as a save leaves it: the day's own rows, or the weekday's
+    /// template, which is the day's plan too unless the day has its own.
+    nonisolated static func afterSave(_ meals: [FoodPlanRow], weekday: Int?, date: String, rows: [FoodPlanRow],
+                                      source: String?, week: [FoodPlanTemplate]) -> Written {
+        let sorted = meals.sorted { $0.time < $1.time }
+        guard let weekday else { return Written(rows: ticked(sorted, from: rows), source: "day", week: week) }
+        var w = week.filter { $0.weekday != weekday }
+        w.append(FoodPlanTemplate(weekday: weekday, meals: sorted.map { var r = $0; r.eaten = nil; return r }))
+        w.sort { $0.weekday < $1.weekday }
+        let follows = weekday == Self.weekday(date) && source != "day"
+        return Written(rows: follows ? ticked(sorted, from: rows) : rows,
+                   source: follows ? (sorted.isEmpty ? "none" : "template") : source, week: w)
+    }
+
+    /// New rows ticked as the old ones of the same meal were: the diary
+    /// has not changed, only the plan.
+    nonisolated static func ticked(_ new: [FoodPlanRow], from old: [FoodPlanRow]) -> [FoodPlanRow] {
+        new.map { r in
+            var r = r
+            r.eaten = old.first { $0.meal == r.meal }?.eaten ?? r.eaten
+            return r
         }
     }
 

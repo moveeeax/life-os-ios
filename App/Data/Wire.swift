@@ -7,11 +7,16 @@ enum Wire {
     static func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
+        if T.self is any WholeAnswer.Type { return try decoder.decode(T.self, from: data) }
         return try decoder.decode(Envelope<T>.self, from: data).data
     }
 
     private struct Envelope<T: Decodable>: Decodable { let data: T }
 }
+
+/// An answer read whole, its `data` beside other top-level fields
+/// (GET food/plan: `{data, date, source}`).
+protocol WholeAnswer: Decodable {}
 
 // MARK: GET today (schema Today)
 

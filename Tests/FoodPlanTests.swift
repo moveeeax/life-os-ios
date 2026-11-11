@@ -45,3 +45,37 @@ import Testing
         #expect(json["protein_g"] == nil && json["meal"] as? String == "breakfast")
     }
 }
+
+struct PlanAfterWriteTests {
+    let eatenBreakfast = FoodPlanRow(time: "08:00", title: "Каша", kcal: 400, proteinG: nil, meal: "breakfast", eaten: true)
+    let lunch = FoodPlanRow(time: "13:00", title: "Суп", kcal: 500, proteinG: 20, meal: "lunch", eaten: nil)
+    let eggs = FoodPlanRow(time: "08:30", title: "Яйца", kcal: 300, proteinG: 25, meal: "breakfast", eaten: nil)
+
+    /// 2026-11-11 is a Wednesday (3). The day's own plan replaces its rows,
+    /// keeps the diary's ticks and leaves the templates alone.
+    @Test func ownDaySave() {
+        let d = FoodPlanModel.afterSave([lunch, eggs], weekday: nil, date: "2026-11-11", rows: [eatenBreakfast],
+                                        source: "template", week: [])
+        #expect(d.source == "day")
+        #expect(d.rows.map(\.title) == ["Яйца", "Суп"])
+        #expect(d.rows.first?.eaten == true)
+        #expect(d.week.isEmpty)
+    }
+
+    /// The day's weekday template: it is the day's plan too, unless the day has its own.
+    @Test func templateSave() {
+        let t = FoodPlanModel.afterSave([eggs], weekday: 3, date: "2026-11-11", rows: [], source: "none", week: [])
+        #expect(t.source == "template")
+        #expect(t.rows == [eggs])
+        #expect(t.week.map(\.weekday) == [3])
+
+        let own = FoodPlanModel.afterSave([eggs], weekday: 3, date: "2026-11-11", rows: [lunch], source: "day", week: [])
+        #expect(own.source == "day")
+        #expect(own.rows == [lunch])
+
+        let other = FoodPlanModel.afterSave([eggs], weekday: 5, date: "2026-11-11", rows: [lunch], source: "template",
+                                            week: [])
+        #expect(other.rows == [lunch])
+        #expect(other.source == "template")
+    }
+}

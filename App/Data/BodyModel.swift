@@ -26,6 +26,34 @@ final class BodyModel {
 
     nonisolated static func stepsTarget(own: Int?, habit: Int?) -> Int { own ?? habit ?? stepsGoal }
 
+    /// PUT fitness/goals {steps}: the person's own goal, or nil to drop it
+    /// (the habit's or the default applies again). Straight to the server;
+    /// the words of a failure, nil when saved.
+    func saveStepsGoal(_ steps: Int?) async -> String? {
+        guard !demo else { stepsOwnGoal = steps; return nil }
+        do {
+            let body = try JSONSerialization.data(withJSONObject: ["steps": steps.map { $0 as Any } ?? NSNull()])
+            _ = try await LifeOS.shared.call("PUT", "fitness/goals", body: body)
+            // What was sent, not the echo: life-os-cpp 1.62.0 reads the echo
+            // from the replica, which may not have the write yet.
+            stepsOwnGoal = steps
+            link.touched("fitness/goals")
+            return nil
+        } catch LifeOS.Failure.transport {
+            return "Нет сети. Цель сохраняется сразу на сервере."
+        } catch let LifeOS.Failure.api(_, code, message) {
+            return message.isEmpty ? code : message
+        } catch {
+            return "Не получилось сохранить цель."
+        }
+    }
+
+    /// The typed goal: whole steps from 1 000 to 100 000, nil otherwise.
+    nonisolated static func stepsGoal(typed: String) -> Int? {
+        guard let n = Int(typed.filter(\.isNumber)), (1000...100_000).contains(n) else { return nil }
+        return n
+    }
+
     /// The readiness to train, in words.
     struct Readiness: Equatable {
         /// 0–100, only with both sleep and pulse.

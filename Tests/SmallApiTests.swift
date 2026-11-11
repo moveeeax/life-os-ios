@@ -35,3 +35,20 @@ import Testing
         #expect(BodyModel.stepsTarget(own: nil, habit: nil) == 8000)
     }
 }
+
+struct PlanSourceTests {
+    /// GET food/plan answers {data, date, source}: read whole, not unwrapped.
+    @Test func planDayWhole() throws {
+        let json = #"{"data":[{"time":"08:30","title":"Овсянка","kcal":540,"meal":"breakfast","eaten":true}],"date":"2026-11-11","source":"day"}"#
+        let d = try Wire.decode(FoodPlanDay.self, from: Data(json.utf8))
+        #expect(d.source == "day")
+        #expect(d.data.first?.eaten == true)
+        #expect(d.data.first?.proteinG == nil)
+    }
+
+    @Test func stepsGoalTyped() {
+        #expect(BodyModel.stepsGoal(typed: "10 000") == 10_000)
+        #expect(BodyModel.stepsGoal(typed: "500") == nil)
+        #expect(BodyModel.stepsGoal(typed: "") == nil)
+    }
+}

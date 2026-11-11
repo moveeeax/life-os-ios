@@ -3,6 +3,7 @@ import SwiftUI
 struct BodyScreen: View {
     @Environment(Shell.self) private var shell
     @State private var part = UserDefaults.standard.string(forKey: "bodypart").flatMap(Int.init) ?? 0
+    @State private var stepsGoalOpen = UserDefaults.standard.bool(forKey: "stepsgoal")
     @State private var routine: RoutineEdit? = UserDefaults.standard.bool(forKey: "routine")
         ? RoutineEdit(id: "r1", new: false) : nil
 
@@ -23,6 +24,13 @@ struct BodyScreen: View {
                 default: summary
                 }
             }
+        }
+        .sheet(isPresented: $stepsGoalOpen) {
+            StepsGoalSheet()
+                .presentationDetents([.medium])
+                .presentationCornerRadius(Radius.sheet)
+                .presentationDragIndicator(.visible)
+                .presentationBackground(Palette.paper)
         }
     }
 
@@ -58,8 +66,13 @@ struct BodyScreen: View {
             Grid(horizontalSpacing: Space.l, verticalSpacing: Space.l) {
                 GridRow {
                     metric(w.weight.map { Num.dec($0) } ?? "—", "кг", weightCaption, w.weight7)
-                    metric(w.steps.map(Num.int) ?? "—", "", "шагов · цель " + plain(Num.int(shell.body.stepsTarget)),
-                           w.steps7, bars: true)
+                    Button { stepsGoalOpen = true } label: {
+                        metric(w.steps.map(Num.int) ?? "—", "", "шагов · цель " + plain(Num.int(shell.body.stepsTarget)),
+                               w.steps7, bars: true)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Изменить цель шагов")
                 }
                 GridRow {
                     metric(w.pulse.map(String.init) ?? "—", "уд/мин", "пульс в покое", w.pulse7)
