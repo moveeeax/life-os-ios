@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Life OS: меню и разделы, v4</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
+<style>
+:root{
+  --fog:#F2F2F6;--paper:#FFFFFF;--ink:#22263A;--onInk:#FFFFFF;--ink2:#6B6F80;--ink3:#A5A8B5;
+  --line:#E3E3EA;--hair:#F0F0F4;--honey:#E2B35C;--honeySoft:#FBF1DC;--dress:#22263A;
+  --food:#4FA86B;--money:#3F93A3;--body:#6B7FD7;--alert:#D0564B;--page:#E6E6EC;
+}
+@media (prefers-color-scheme: dark){:root{
+  --fog:#0E0F14;--paper:#1A1C24;--ink:#E9EAF2;--onInk:#14161E;--ink2:#9A9DAD;--ink3:#5E6172;
+  --line:#2A2D38;--hair:#23262F;--honey:#EBC06E;--honeySoft:#2E2718;
+  --food:#5CBF7C;--money:#52AFC0;--body:#8A9AEB;--alert:#EB7468;--page:#05060A;
+}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:16px -apple-system,BlinkMacSystemFont,"SF Pro Text","Inter",system-ui,sans-serif;padding:28px 16px 48px}
+h1{font-size:22px;font-weight:600;margin:0 auto 4px;max-width:1180px}
+.lead{max-width:1180px;margin:0 auto 24px;color:var(--ink2);font-size:14px}
+.wall{display:flex;flex-wrap:wrap;gap:28px;justify-content:center;max-width:1180px;margin:0 auto}
+figure{margin:0;width:360px}
+figcaption{font-size:13px;color:var(--ink2);margin:12px 6px 0;line-height:1.45}
+figcaption b{color:var(--ink);font-weight:600}
+.ph{position:relative;width:360px;height:760px;background:var(--fog);border-radius:44px;overflow:hidden;border:1px solid var(--line);padding:54px 20px 0}
+.status{position:absolute;top:16px;left:30px;right:30px;display:flex;justify-content:space-between;font-size:14px;font-weight:600}
+.head{display:flex;align-items:center;justify-content:space-between}
+.title{font-size:30px;font-weight:600;letter-spacing:-.3px}
+.meta{font-size:13px;color:var(--ink2);margin-top:2px}
+.ani{width:44px;height:44px;border-radius:50%;background:var(--dress);border:2px solid var(--honey);display:flex;align-items:center;justify-content:center;flex:none;position:relative}
+.ani::before{content:"";width:22px;height:20px;border-radius:9px;background:var(--honey)}
+.ani::after{content:"";position:absolute;width:3px;height:4px;border-radius:2px;background:var(--dress);box-shadow:7px 0 0 var(--dress);left:17px;top:20px}
+.ani.say::after{top:19px}
+.nums{display:grid;grid-template-columns:1fr 1fr;gap:16px 16px;margin-top:20px}
+.num{font-size:26px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-.3px}
+.num small{font-size:14px;font-weight:400;color:var(--ink3)}
+.lab{font-size:13px;color:var(--ink2);margin-top:1px}
+.bar{height:3px;border-radius:2px;background:var(--line);margin-top:8px;overflow:hidden}
+.bar i{display:block;height:100%;border-radius:2px}
+.sec{display:flex;justify-content:space-between;align-items:baseline;margin:24px 0 10px}
+.sec b{font-size:17px;font-weight:600}
+.sec span{font-size:13px;color:var(--ink2)}
+.card{background:var(--paper);border-radius:22px;padding:2px 16px}
+.row{display:flex;align-items:center;gap:12px;min-height:54px;font-size:16px}
+.row+.row{border-top:1px solid var(--hair)}
+.row .t{flex:1;min-width:0}
+.row .s{font-size:13px;color:var(--ink2)}
+.row .ti-chevron-right{color:var(--ink3);font-size:18px}
+.dot{width:8px;height:8px;border-radius:50%;flex:none}
+.check{width:24px;height:24px;border-radius:50%;border:2px solid var(--ink3);flex:none}
+.time{font-size:14px;color:var(--ink2);font-variant-numeric:tabular-nums;width:44px}
+.tabs{position:absolute;left:14px;right:14px;bottom:18px;display:flex;gap:10px;align-items:center}
+.pill{flex:1;display:flex;justify-content:space-between;background:var(--paper);border-radius:999px;padding:5px;box-shadow:0 6px 24px rgba(20,22,35,.10)}
+.tab{display:flex;flex-direction:column;align-items:center;gap:1px;font-size:10px;color:var(--ink2);padding:6px 0;width:52px;border-radius:999px}
+.tab i{font-size:20px}
+.tab.on{background:var(--ink);color:var(--onInk)}
+.plus{width:54px;height:54px;border-radius:50%;background:var(--ink);color:var(--onInk);display:flex;align-items:center;justify-content:center;font-size:24px;flex:none;box-shadow:0 6px 24px rgba(20,22,35,.18)}
+.fade{position:absolute;left:0;right:0;bottom:0;height:110px;background:linear-gradient(to bottom,transparent,var(--fog) 55%)}
+.group{font-size:13px;color:var(--ink2);margin:20px 4px 8px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tile{background:var(--paper);border-radius:18px;padding:12px 14px;min-height:66px}
+.tile b{display:block;font-size:16px;font-weight:600}
+.tile span{font-size:13px;color:var(--ink2)}
+.tile .warn{color:var(--alert)}
+.gear{width:44px;height:44px;border-radius:50%;background:var(--paper);display:flex;align-items:center;justify-content:center;font-size:20px;color:var(--ink2)}
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.35)}
+.sheet{position:absolute;left:8px;right:8px;bottom:8px;background:var(--fog);border-radius:32px;padding:10px 16px 20px}
+.grab{width:36px;height:4px;border-radius:2px;background:var(--ink3);margin:0 auto 12px}
+.say{background:var(--honeySoft);border-radius:18px;padding:10px 14px;font-size:14px;display:flex;gap:10px;align-items:center;margin-top:16px}
+</style>
+</head>
+<body>
+<h1>Меню и разделы, v4</h1>
+<p class="lead">Набросок в палитре приложения. Тема берется из системы. Слева предлагаемый вариант из двух экранов, справа осторожный: лист остается, но становится плитками.</p>
+
+<div class="wall">
+
+<figure>
+<div class="ph">
+  <div class="status"><span>9:41</span><span><i class="ti ti-wifi"></i> <i class="ti ti-battery-3"></i></span></div>
+  <div class="head">
+    <div><div class="title">Сегодня</div><div class="meta">Пн, 9 нояб. · −2°, ясно</div></div>
+    <div class="ani"></div>
+  </div>
+  <div class="nums">
+    <div><div class="num">1 240 <small>/ 2 000</small></div><div class="lab">ккал</div><div class="bar"><i style="width:62%;background:var(--food)"></i></div></div>
+    <div><div class="num">58 <small>/ 120 г</small></div><div class="lab">белок</div><div class="bar"><i style="width:48%;background:var(--food)"></i></div></div>
+    <div><div class="num">8 400 <small>₸</small></div><div class="lab">потрачено сегодня</div><div class="bar"><i style="width:30%;background:var(--money)"></i></div></div>
+    <div><div class="num">7 ч 12</div><div class="lab">сон · пульс 58</div><div class="bar"><i style="width:90%;background:var(--body)"></i></div></div>
+  </div>
+  <div class="sec"><b>Ждет тебя</b></div>
+  <div class="card">
+    <div class="row"><span class="dot" style="background:var(--alert)"></span><div class="t">1 задача просрочена<div class="s">Задачи</div></div><i class="ti ti-chevron-right"></i></div>
+    <div class="row"><span class="dot" style="background:var(--ink3)"></span><div class="t">2 репозитория с упавшими проверками<div class="s">GitHub</div></div><i class="ti ti-chevron-right"></i></div>
+  </div>
+  <div class="sec"><b>Фокус дня</b></div>
+  <div class="card">
+    <div class="row"><span class="check"></span><div class="t" style="font-weight:600">Дописать раздел про EKS</div><i class="ti ti-dots" style="color:var(--ink3)"></i></div>
+  </div>
+  <div class="sec"><b>Дальше</b><span>все задачи</span></div>
+  <div class="card">
+    <div class="row"><span class="time">15:00</span><div class="t">Созвон с клиентом</div></div>
+    <div class="row"><span class="time">18:00</span><div class="t">Отправить счет</div></div>
+  </div>
+  <div class="fade"></div>
+  <div class="tabs">
+    <div class="pill">
+      <div class="tab on"><i class="ti ti-sunrise"></i>Сегодня</div>
+      <div class="tab"><i class="ti ti-tools-kitchen-2"></i>Еда</div>
+      <div class="tab"><i class="ti ti-barbell"></i>Тело</div>
+      <div class="tab"><i class="ti ti-currency-tenge"></i>Деньги</div>
+      <div class="tab"><i class="ti ti-layout-grid"></i>Разделы</div>
+    </div>
+    <div class="plus"><i class="ti ti-plus"></i></div>
+  </div>
+</div>
+<figcaption><b>Сегодня.</b> Ани справа, касание открывает только ее. Дата и погода под заголовком. «Ждет тебя» появляется, только когда есть что показать.</figcaption>
+</figure>
+
+<figure>
+<div class="ph">
+  <div class="status"><span>9:41</span><span><i class="ti ti-wifi"></i> <i class="ti ti-battery-3"></i></span></div>
+  <div class="head">
+    <div class="title">Разделы</div>
+    <div class="gear"><i class="ti ti-settings"></i></div>
+  </div>
+  <div class="group">Дела</div>
+  <div class="grid">
+    <div class="tile"><b>Задачи</b><span>3 сегодня · <span class="warn">1 просрочена</span></span></div>
+    <div class="tile"><b>Цели</b><span>AWS SA: 64%</span></div>
+    <div class="tile"><b>Проекты</b><span>2 активных</span></div>
+    <div class="tile"><b>Заметки</b><span>последняя вчера</span></div>
+  </div>
+  <div class="group">Рост</div>
+  <div class="grid">
+    <div class="tile"><b>Учеба</b><span>курс AWS: 64%</span></div>
+    <div class="tile"><b>GitHub</b><span>2 ждут внимания</span></div>
+    <div class="tile"><b>Freelance</b><span>1 сделка в работе</span></div>
+  </div>
+  <div class="group">Жизнь</div>
+  <div class="grid">
+    <div class="tile"><b>Поездки</b><span>Тбилиси через 18 дней</span></div>
+    <div class="tile"><b>Медархив</b><span>прием 21 нояб.</span></div>
+  </div>
+  <div class="tabs">
+    <div class="pill">
+      <div class="tab"><i class="ti ti-sunrise"></i>Сегодня</div>
+      <div class="tab"><i class="ti ti-tools-kitchen-2"></i>Еда</div>
+      <div class="tab"><i class="ti ti-barbell"></i>Тело</div>
+      <div class="tab"><i class="ti ti-currency-tenge"></i>Деньги</div>
+      <div class="tab on"><i class="ti ti-layout-grid"></i>Разделы</div>
+    </div>
+    <div class="plus"><i class="ti ti-plus"></i></div>
+  </div>
+</div>
+<figcaption><b>Разделы.</b> Пятая вкладка вместо листа. Девять плиток в трех группах, на каждой одна строка состояния. Настройки ушли в шестеренку.</figcaption>
+</figure>
+
+<figure>
+<div class="ph">
+  <div class="status"><span>9:41</span><span><i class="ti ti-wifi"></i> <i class="ti ti-battery-3"></i></span></div>
+  <div class="head">
+    <div><div class="title">Сегодня</div><div class="meta">Пн, 9 нояб. · −2°, ясно</div></div>
+    <div style="display:flex;gap:8px"><div class="gear"><i class="ti ti-layout-grid"></i></div><div class="ani"></div></div>
+  </div>
+  <div class="nums">
+    <div><div class="num">1 240 <small>/ 2 000</small></div><div class="lab">ккал</div><div class="bar"><i style="width:62%;background:var(--food)"></i></div></div>
+    <div><div class="num">58 <small>/ 120 г</small></div><div class="lab">белок</div><div class="bar"><i style="width:48%;background:var(--food)"></i></div></div>
+  </div>
+  <div class="scrim"></div>
+  <div class="sheet">
+    <div class="grab"></div>
+    <div class="grid">
+      <div class="tile"><b>Задачи</b><span>3 сегодня · <span class="warn">1 просрочена</span></span></div>
+      <div class="tile"><b>Цели</b><span>AWS SA: 64%</span></div>
+      <div class="tile"><b>Проекты</b><span>2 активных</span></div>
+      <div class="tile"><b>Заметки</b><span>последняя вчера</span></div>
+      <div class="tile"><b>Учеба</b><span>курс AWS: 64%</span></div>
+      <div class="tile"><b>GitHub</b><span>2 ждут внимания</span></div>
+      <div class="tile"><b>Freelance</b><span>1 сделка в работе</span></div>
+      <div class="tile"><b>Поездки</b><span>Тбилиси через 18 дней</span></div>
+      <div class="tile"><b>Медархив</b><span>прием 21 нояб.</span></div>
+      <div class="tile"><b>Настройки</b><span>аккаунт, связи</span></div>
+    </div>
+  </div>
+</div>
+<figcaption><b>Осторожный вариант.</b> Панель вкладок прежняя. В шапке две кнопки: разделы и Ани. Лист стал плитками и помещается без прокрутки.</figcaption>
+</figure>
+
+</div>
+</body>
+</html>

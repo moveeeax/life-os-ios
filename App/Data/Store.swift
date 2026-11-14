@@ -157,7 +157,8 @@ enum Freshness {
         case "food":
             // Water and diary entries leave the product lists as they are.
             let lists = path.hasPrefix("food/items") || path.hasPrefix("food/entries") ? ["food/recent", "food/items"] : []
-            return ["food/day", "food/week", "food/water", "today", "now/day"] + lists
+            // The plan's rows are ticked from the diary.
+            return ["food/day", "food/week", "food/water", "food/plan", "today", "now/day"] + lists
         case "money": return ["money", "today"]
         case "habits": return ["habits", "today"]
         case "tasks": return ["tasks", "today", "now/day"]

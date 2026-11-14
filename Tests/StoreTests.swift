@@ -138,7 +138,7 @@ struct StoreTests {
         #expect(Freshness.touched(by: "fitness/measurements") == ["fitness/measurements"])
         #expect(Freshness.touched(by: "ani/actions/1/confirm") == nil)
         #expect(Freshness.touched(by: "ani/messages") == [])
-        #expect(Freshness.touched(by: "food/water") == ["food/day", "food/week", "food/water", "today", "now/day"])
+        #expect(Freshness.touched(by: "food/water") == ["food/day", "food/week", "food/water", "food/plan", "today", "now/day"])
         #expect(Freshness.touched(by: "food/entries/batch")?.contains("food/recent") == true)
     }
 }

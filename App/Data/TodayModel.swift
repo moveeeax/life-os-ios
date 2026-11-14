@@ -111,6 +111,8 @@ final class TodayModel {
         var weather: String?
         /// The sections menu, from GET today; the rows without notes until it comes.
         var sections: [Section] = TodayModel.sections(nil)
+        /// Tasks past their day, from GET today; 0 on another day.
+        var late = 0
 
         /// Nothing written yet and nothing ahead: the "Утро чистое" block.
         var empty: Bool { foodEntries == 0 && spent.allSatisfy { $0.amount == 0 } && next.isEmpty }
@@ -204,6 +206,7 @@ final class TodayModel {
         s.next = Self.next(r, agenda: a, date: date, today: offset == 0)
         s.weather = w.flatMap { $0 }.map(Words.weather)
         s.sections = Self.menu(d, offset: offset, previous: day.sections)
+        s.late = offset == 0 ? d?.tasks?.lateCount ?? day.late : 0
         served = h ?? []
         servedDate = date
         s.habits = habitTiles()
@@ -458,6 +461,7 @@ extension TodayModel.Snapshot {
             .init(place: .freelance, note: ""),
             .init(place: .medical, note: ""),
             .init(place: .notes, note: ""),
-        ])
+        ],
+        late: 1)
 
 }

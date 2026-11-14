@@ -3,8 +3,8 @@ import SwiftUI
 // The pieces every screen is made of. Summaries are set as text on the fog;
 // a card appears only around a list of things to tap.
 
-/// A screen's head: Ani's avatar (it opens her and the menu of the rest),
-/// the title, and a quiet note on the right.
+/// A screen's head: the title with a quiet note under it, and Ani's avatar
+/// on the right, which opens her and nothing else.
 struct ScreenHeader: View {
     let title: String
     var note: String?
@@ -27,7 +27,14 @@ struct ScreenHeader: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Назад")
-            } else {
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title).font(Typo.title).foregroundStyle(Palette.ink)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                if let note { Text(note).font(Typo.meta).foregroundStyle(Palette.ink2).lineLimit(1) }
+            }
+            Spacer(minLength: 0)
+            if back == nil {
                 Button(action: onAvatar) {
                     AniAvatar(size: 44, mood: mood, ring: true)
                         .overlay(alignment: .topTrailing) {
@@ -40,12 +47,8 @@ struct ScreenHeader: View {
                         }
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(wants ? "Ани и разделы. Ани хочет что-то сказать" : "Ани и разделы")
+                .accessibilityLabel(wants ? "Ани. Она хочет что-то сказать" : "Ани")
             }
-            Text(title).font(Typo.title).foregroundStyle(Palette.ink)
-                .lineLimit(1).minimumScaleFactor(0.7)
-            Spacer(minLength: 0)
-            if let note { Text(note).font(Typo.callout).foregroundStyle(Palette.ink2) }
         }
     }
 }

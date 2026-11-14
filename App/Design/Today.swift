@@ -14,7 +14,7 @@ struct Page<Content: View>: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.l) {
-                ScreenHeader(title: title, note: note, mood: mood, wants: shell.aniWants, back: back) { shell.menu = true }
+                ScreenHeader(title: title, note: note, mood: mood, wants: shell.aniWants, back: back) { shell.ani = true }
                 if shell.load == .offline || (shell.load == .loading && shell.offline) {
                     OfflineStrip(queued: shell.queued) { shell.retry() }
                 }
@@ -28,6 +28,7 @@ struct Page<Content: View>: View {
             .padding(.bottom, 110)
         }
         .scrollIndicators(.hidden)
+        .refreshable { await shell.pull() }
         .background(Palette.fog)
     }
 }
@@ -90,7 +91,26 @@ struct TodayScreen: View {
 
         if let cue = shell.cue(for: .today) { AniCueLine(cue: cue) }
 
-        if day == 1 { FocusBlock() }
+        if day == 1 {
+            let waiting = shell.waiting
+            if !waiting.isEmpty {
+                BlockTitle(title: "Ждет тебя")
+                Card {
+                    ForEach(Array(waiting.enumerated()), id: \.element.id) { i, w in
+                        Button { withAnimation(.snappy) { shell.place = w.place } } label: {
+                            Row(title: w.text, subtitle: w.place.title,
+                                dot: w.late ? Palette.alert : Palette.ink3, first: i == 0) {
+                                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(Palette.ink3)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            FocusBlock()
+        }
 
         BlockTitle(title: "Дальше", trailing: "все задачи") {
             withAnimation(.snappy) { shell.place = .tasks }

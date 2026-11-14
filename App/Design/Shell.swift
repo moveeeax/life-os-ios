@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// The four tabs; tasks, goals, trips and notes open from the avatar's menu
-/// (and tasks from Today's "Дальше") over the tab instead of a fifth "More".
+/// The five tabs. The last one, "Разделы", lists the sections without a tab
+/// of their own; one opens over the tab in front with its own back.
 enum Tab: String, CaseIterable, Identifiable {
-    case today, food, body, money
+    case today, food, body, money, sections
     var id: String { rawValue }
 
     var title: String {
@@ -12,6 +12,7 @@ enum Tab: String, CaseIterable, Identifiable {
         case .food: "Еда"
         case .body: "Тело"
         case .money: "Деньги"
+        case .sections: "Разделы"
         }
     }
 
@@ -21,6 +22,7 @@ enum Tab: String, CaseIterable, Identifiable {
         case .food: "fork.knife"
         case .body: "figure.strengthtraining.traditional"
         case .money: "tengesign"
+        case .sections: "square.grid.2x2"
         }
     }
 }
@@ -128,8 +130,6 @@ final class Shell {
     private(set) var input: SheetModel?
     /// The fan of kinds over the knob (on a long press).
     var fan: Bool
-    /// The menu of the other sections (from the avatar).
-    var menu: Bool
     /// Ani on the whole screen.
     var ani: Bool
     /// The talk with her: one for the session, so a turn and its proposals
@@ -195,7 +195,6 @@ final class Shell {
         sheet = SheetMode(rawValue: d.string(forKey: "sheet") ?? "")
         sheetKind = Kind(rawValue: d.string(forKey: "kind") ?? "") ?? .auto
         fan = d.bool(forKey: "fan")
-        menu = d.bool(forKey: "menu")
         ani = d.bool(forKey: "ani")
         forcedWants = d.object(forKey: "wants") != nil ? d.bool(forKey: "wants") : nil
         workout = d.bool(forKey: "workout")
@@ -269,6 +268,7 @@ final class Shell {
             if offline { return .offline }
             return body.week.empty ? .empty : .ready
         }
+        if !workout && tab == .sections { return offline ? .offline : .ready }
         if !workout && tab == .money {
             if money.phase == .loading { return .loading }
             if offline { return .offline }
@@ -320,9 +320,63 @@ final class Shell {
         await refresh()
     }
 
+    // MARK: Sync
+
+    /// When every screen was last asked (a pull, a return, the timer).
+    @ObservationIgnored private(set) var synced: Date?
+    /// When the app went to the background, for `cameBack`.
+    @ObservationIgnored private var awayAt: Date?
+
+    /// Away this long, everything is asked from the server on return,
+    /// not served from the answers kept on the phone.
+    nonisolated static let awayStale: TimeInterval = 60
+    /// While in front, the screens are loaded again this often; each
+    /// answer's `Freshness.maxAge` decides whether it goes to the server.
+    nonisolated static let tickEvery: TimeInterval = 2 * 60
+
+    /// Swipe down on any screen: the queue sent and every answer asked from
+    /// the server again, Ani's cues too. Returns once the screens have it.
+    func pull() async {
+        guard !demo, signedIn else { return }
+        link.staleAll()
+        cuesAsked = nil
+        await refresh()
+    }
+
+    func wentAway(at now: Date = .now) { awayAt = now }
+
+    /// In front again: after `awayStale` away everything is fresh from the
+    /// server; a short glance away loads by the kept answers' age.
+    func cameBack(at now: Date = .now) async {
+        if Self.staleOnReturn(awayAt: awayAt, now: now) {
+            link.staleAll()
+            cuesAsked = nil
+        }
+        awayAt = nil
+        await refresh()
+    }
+
+    /// The timer's turn: loads again once `tickEvery` has passed since the last.
+    func tick(at now: Date = .now) async {
+        updateCues()
+        guard Self.due(synced: synced, now: now) else { return }
+        await refresh()
+    }
+
+    nonisolated static func staleOnReturn(awayAt: Date?, now: Date) -> Bool {
+        guard let awayAt else { return false }
+        return now.timeIntervalSince(awayAt) >= awayStale
+    }
+
+    nonisolated static func due(synced: Date?, now: Date) -> Bool {
+        guard let synced else { return true }
+        return now.timeIntervalSince(synced) >= tickEvery - 1
+    }
+
     /// Loads the screens again and sends what waits.
     func refresh() async {
         guard !demo, signedIn else { return }
+        synced = .now
         link.outbox.flush()
         async let a: Void = self.today.reload()
         async let b: Void = self.food.reload()
@@ -447,7 +501,6 @@ final class Shell {
         input = nil
         sheetKind = .auto
         fan = false
-        menu = false
         ani = false
         afterAni = nil
         workout = false
@@ -560,7 +613,7 @@ final class Shell {
         case nil: break
         }
         switch tab {
-        case .today: return .plus
+        case .today, .sections: return .plus
         case .food: return .context(FoodModel.meal(at: hour).title)
         case .body: return .context("Замер")
         case .money: return .context("₸")
@@ -590,7 +643,7 @@ final class Shell {
             case .food: open(.food)
             case .money: open(.spend)
             case .body: open(.measure)
-            case .today: open(.auto)
+            case .today, .sections: open(.auto)
             }
         }
     }
@@ -619,17 +672,22 @@ struct Root: View {
         .environment(shell)
         .task { await shell.start() }
         .onChange(of: scene) { _, now in
-            if now == .active { Task { await shell.refresh() } }
+            switch now {
+            case .active: Task { await shell.cameBack() }
+            case .background: shell.wentAway()
+            default: break
+            }
         }
         .onChange(of: shell.tab) { shell.updateCues() }
         // The rules hang on the clock: once a minute while the app is in
-        // front; the task is cancelled when it goes to the background.
+        // front, and the screens every two; the task is cancelled when it
+        // goes to the background.
         .task(id: scene == .active) {
             guard scene == .active else { return }
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(60))
                 guard !Task.isCancelled else { return }
-                shell.updateCues()
+                await shell.tick()
             }
         }
     }
@@ -660,6 +718,7 @@ struct Root: View {
                     case .food: FoodScreen()
                     case .body: BodyScreen()
                     case .money: MoneyScreen()
+                    case .sections: SectionsScreen()
                     }
                 }
             }
@@ -717,13 +776,6 @@ struct Root: View {
                 .presentationDragIndicator(.visible)
                 .presentationBackground(Palette.paper)
         }
-        .sheet(isPresented: $shell.menu) {
-            SectionsMenu()
-                .presentationDetents([.medium, .large])
-                .presentationCornerRadius(Radius.sheet)
-                .presentationDragIndicator(.visible)
-                .presentationBackground(Palette.paper)
-        }
         .fullScreenCover(isPresented: $shell.ani, onDismiss: {
             if let kind = shell.afterAni {
                 shell.afterAni = nil
@@ -733,7 +785,7 @@ struct Root: View {
     }
 }
 
-/// The floating capsule of four tabs and the knob apart from it, under the thumb.
+/// The floating capsule of five tabs and the knob apart from it, under the thumb.
 struct BottomBar: View {
     @Environment(Shell.self) private var shell
     @Namespace private var tabs
@@ -871,85 +923,5 @@ struct Fan: View {
             }
         }
         .padding(.trailing, 6)
-    }
-}
-
-/// From the avatar: Ani first, then the sections without a tab.
-struct SectionsMenu: View {
-    @Environment(Shell.self) private var shell
-
-    var body: some View {
-        // Nine sections and Ani outgrow the half sheet: it scrolls from the top.
-        ScrollView {
-        VStack(alignment: .leading, spacing: Space.l) {
-            Button { shell.menu = false; shell.ani = true } label: {
-                HStack(spacing: Space.m) {
-                    AniAvatar(size: 48, mood: shell.mood, ring: true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Ани").font(Typo.bodyStrong).foregroundStyle(Palette.ink)
-                        Text(state + ". Поговорить")
-                            .font(Typo.meta).foregroundStyle(Palette.ink2)
-                        if shell.aniWants, let cue = shell.cues.first {
-                            Text(cue.text).font(Typo.meta).foregroundStyle(Palette.ink)
-                                .padding(.horizontal, 10).padding(.vertical, 6)
-                                .background(Palette.honeySoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                .padding(.top, 4)
-                        }
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right").foregroundStyle(Palette.ink3)
-                }
-            }
-            .buttonStyle(.plain)
-
-            Card {
-                ForEach(Array(shell.today.day.sections.enumerated()), id: \.element.id) { i, s in
-                    Button {
-                        shell.menu = false
-                        withAnimation(.snappy) { shell.workout = false; shell.place = s.place }
-                    } label: {
-                        let note = s.place == .freelance ? shell.freelance.menuNote
-                            : s.place == .medical ? shell.medical.menuNote
-                            : s.place == .projects ? shell.projects.projectsNote
-                            : s.place == .learning ? shell.projects.learningNote
-                            : s.place == .github ? shell.github.menuNote : s.note
-                        Row(title: s.title, subtitle: note.isEmpty ? nil : note, first: i == 0) {
-                            Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(Palette.ink3)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                }
-                Button {
-                    shell.menu = false
-                    withAnimation(.snappy) { shell.workout = false; shell.place = .settings }
-                } label: {
-                    Row(title: "Настройки", subtitle: "Mi Fitness, календарь, GitHub, ключи") {
-                        Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Palette.ink3)
-                    }
-                }
-                .buttonStyle(.plain)
-            }
-            .background(Palette.fog, in: RoundedRectangle(cornerRadius: Radius.card))
-
-            HStack {
-                Text(verbatim: shell.today.email ?? "").font(Typo.meta).foregroundStyle(Palette.ink2)
-                    .lineLimit(1).truncationMode(.middle)
-                Spacer()
-                Button("Выйти") { shell.menu = false; shell.signOut() }
-                    .font(Typo.meta.weight(.semibold)).foregroundStyle(Palette.ink)
-            }
-        }
-        .padding(Space.edge)
-        .padding(.top, Space.s)
-        }
-        .scrollIndicators(.hidden)
-    }
-
-    /// "Бодрая: сон 7 ч 12", her screen's "Бодрая · сон 7 ч 12" in a sentence.
-    private var state: String {
-        let sleep = shell.today.offset == 0 ? shell.today.day.sleepMinutes : shell.body.week.sleepMinutes
-        return Words.aniState(sleep).replacingOccurrences(of: " · ", with: ": ")
     }
 }

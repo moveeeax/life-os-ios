@@ -52,7 +52,6 @@ struct ShellTests {
         let chat = shell.chat
         shell.open(.food)
         shell.afterAni = .measure
-        shell.menu = true
         shell.ani = true
         shell.workout = true
 
@@ -64,7 +63,7 @@ struct ShellTests {
         #expect(shell.sheet == nil)
         #expect(shell.input == nil)
         #expect(shell.afterAni == nil)
-        #expect(!shell.menu && !shell.ani && !shell.workout)
+        #expect(!shell.ani && !shell.workout)
         #expect(shell.cues.isEmpty)
     }
 
