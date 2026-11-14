@@ -36,7 +36,7 @@ names.
 - The dress is outfit p1 plus the shared items, skinned to the body skeleton,
   the same split as `engine.ts` on the site.
 - Materials are rebuilt as plain PBR with the base texture for the USD; in the
-  app `App/Toon.swift` swaps them for a toon surface shader (`App/Toon.metal`).
+  app `App/Toon.swift` swaps them for unlit materials with the same texture.
 - Lace made for the first model is fitted to the v2 skin at conversion
   (`hug_lace`, the site's hugLace).
 - The dress is bound to the body skeleton by bone index, as the site does
@@ -87,14 +87,12 @@ the screen 2.5 s after the last touch. The chest jiggle is not ported.
 
 ## Toon look
 
-`App/Toon.metal` is an unlit surface shader: the texture's colour, a soft
-two-tone shadow from the site's key light (warmer on skin), a thin cool rim from
-its back light, and the PMX sphere map by the view-space normal (multiplied on
-skin, added on eyes and cloth). The PMX toon ramp of the skin (`toon_skin.bmp`)
-and the hair's sphere (`sphere_hair.bmp`) are not in the bucket, so the shadow
-is drawn by the shader. An added sphere is kept at 45% on cloth: at full
-strength the satin read as latex. Building the shader needs Xcode's Metal
-toolchain (`xcodebuild -downloadComponent MetalToolchain`).
+`App/Toon.swift` swaps the PBR materials for RealityKit's `UnlitMaterial`:
+the texture's own colour, flat, with the PMX blending, cut-out and face
+culling kept. There is no custom shader, so the build needs no Metal
+toolchain. The site's two-tone shadow, cool rim and PMX sphere maps are not
+drawn; `Resources/materials.json` (the sphere maps per material) is still
+written by `tools/build-model.sh` but not read.
 
 ## Talking with her
 
