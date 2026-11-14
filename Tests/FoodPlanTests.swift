@@ -78,4 +78,17 @@ struct PlanAfterWriteTests {
         #expect(other.rows == [lunch])
         #expect(other.source == "template")
     }
+
+    @Test func aTemplateWriteAnswersWithTheDayOnANewerServer() {
+        let old = Data(#"{"data":{"weekday":3,"meals":[]}}"#.utf8)
+        #expect(FoodPlanModel.dayWritten(old) == nil)
+        let new = Data("""
+        {"data":{"weekday":3,"meals":[]},"day":{"date":"2026-11-11","source":"template","data":[
+        {"time":"08:30","title":"Oats","kcal":540,"protein_g":30,"meal":"breakfast","eaten":true}]}}
+        """.utf8)
+        let day = FoodPlanModel.dayWritten(new)
+        #expect(day?.source == "template")
+        #expect(day?.data.first?.eaten == true)
+        #expect(day?.data.first?.meal == "breakfast")
+    }
 }

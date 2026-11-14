@@ -111,7 +111,8 @@ final class FoodPlanModel {
         problem = nil
         defer { busy = false }
         do {
-            let json: [String: Any] = weekday.map { ["weekday": $0, "meals": meals.map(\.json)] }
+            // `date` with a template: the server answers with that day too.
+            let json: [String: Any] = weekday.map { ["weekday": $0, "meals": meals.map(\.json), "date": date] }
                 ?? ["date": date, "meals": meals.map(\.json)]
             let path = weekday == nil ? "food/plan" : "food/plan/template"
             let body = try JSONSerialization.data(withJSONObject: json)
@@ -121,11 +122,16 @@ final class FoodPlanModel {
                 // PUT food/plan answers with the day, read from the primary.
                 show(try Wire.decode(FoodPlanDay.self, from: answer))
             } else {
-                // PUT food/plan/template answers with the template only, and
-                // a GET of the day right now may come from a replica without
-                // the write: the day that follows the template is laid here.
-                let day = Self.afterSave(meals, weekday: weekday, date: date, rows: rows, source: source, week: week)
-                (rows, source, week) = (day.rows, day.source, day.week)
+                let laid = Self.afterSave(meals, weekday: weekday, date: date, rows: rows, source: source, week: week)
+                week = laid.week
+                if let day = Self.dayWritten(answer) {
+                    show(day)
+                } else {
+                    // A server before `day` in this answer (life-os-cpp PR
+                    // 279): a GET of the day right now may come from a
+                    // replica without the write, so the day is laid here.
+                    (rows, source) = (laid.rows, laid.source)
+                }
             }
             return true
         } catch {
@@ -147,6 +153,17 @@ final class FoodPlanModel {
         } catch {
             problem = Self.say(error)
         }
+    }
+
+    /// PUT food/plan/template: `day` is the plan of the `date` sent along.
+    private struct TemplateWritten: WholeAnswer {
+        let day: FoodPlanDay?
+    }
+
+    /// The day in the answer to a template write; nil from a server that
+    /// answers with the template only.
+    nonisolated static func dayWritten(_ answer: Data) -> FoodPlanDay? {
+        (try? Wire.decode(TemplateWritten.self, from: answer))?.day
     }
 
     private func show(_ day: FoodPlanDay) {
