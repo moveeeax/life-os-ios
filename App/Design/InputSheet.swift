@@ -24,6 +24,7 @@ struct InputSheet: View {
         VStack(alignment: .leading, spacing: Space.l) {
             field
             chips
+            if model.kind == .food { meals }
             switch model.mode {
             case .empty: hints
             case .parsing: parsing
@@ -117,6 +118,19 @@ struct InputSheet: View {
                     Chip(title: k.title, icon: k == .auto ? "sparkles" : nil, on: k == model.kind)
                 }
                 .buttonStyle(.plain)
+            }
+        }
+    }
+
+    /// Any of the four meals, not only the one the clock proposes.
+    private var meals: some View {
+        FlowRow(spacing: Space.s) {
+            ForEach(FoodModel.order, id: \.key) { m in
+                Button { withAnimation(.snappy) { model.choose(meal: m.key) } } label: {
+                    Chip(title: m.title, on: m.key == model.meal.key)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(m.key == model.meal.key ? .isSelected : [])
             }
         }
     }

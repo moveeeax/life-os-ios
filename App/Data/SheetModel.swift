@@ -58,7 +58,8 @@ final class SheetModel {
     @ObservationIgnored let after: @MainActor (Set<Kind>) -> Void
 
     // What the rows came from, by row id.
-    @ObservationIgnored var meal = FoodModel.order[2]
+    /// The meal a food row goes to: the clock's until one is chosen.
+    var meal = FoodModel.order[2]
     @ObservationIgnored var foodLines: [String: FoodParseLine] = [:]
     @ObservationIgnored var moneyJob: String?
     @ObservationIgnored var moneyLines: [String: MoneyParseLine] = [:]
@@ -78,12 +79,13 @@ final class SheetModel {
         case water(ml: Int)
     }
 
-    init(kind: Kind, mode: SheetMode, shell: Shell, parse: Parse = Parse(),
+    init(kind: Kind, mode: SheetMode, shell: Shell, meal: String? = nil, parse: Parse = Parse(),
          after: (@MainActor (Set<Kind>) -> Void)? = nil) {
         self.kind = kind
         self.mode = mode
         self.shell = shell
         self.parse = parse
+        self.meal = FoodModel.order.first { $0.key == meal } ?? FoodModel.meal(at: shell.hour)
         demo = shell.demo
         self.after = after ?? { [weak shell] kinds in
             guard let shell, !shell.demo, shell.signedIn else { return }
@@ -146,7 +148,6 @@ final class SheetModel {
         // come first, or a row on a tenge account could go to a dollar one.
         let accounts: Task<Void, Never>? = (kind == .auto || kind == .spend) && shell.money.accounts.isEmpty
             ? Task { await shell.money.reload() } : nil
-        meal = FoodModel.meal(at: shell.hour)
         let date = Day.string()
         var why: String?
 
@@ -261,6 +262,14 @@ final class SheetModel {
     }
 
     /// A chip or a suggested kind: the phrase is parsed again as that kind.
+    /// Another meal for the rows: rows already read are read again for it.
+    func choose(meal key: String) {
+        guard let m = FoodModel.order.first(where: { $0.key == key }), m.key != meal.key else { return }
+        meal = m
+        guard !text.trimmingCharacters(in: .whitespaces).isEmpty, mode == .parsed || mode == .error else { return }
+        start()
+    }
+
     func choose(_ k: Kind) {
         kind = k
         guard !text.trimmingCharacters(in: .whitespaces).isEmpty, mode == .parsed || mode == .error else { return }

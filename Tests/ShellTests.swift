@@ -40,6 +40,21 @@ private let offline: @Sendable (String, String) throws -> Data = { _, _ in
 
 @MainActor
 struct ShellTests {
+    // MARK: The meal of a food row
+
+    @Test func thePlusOfADiaryRowKeepsItsMeal() {
+        let shell = Shell(link: testLink(FakeServer()))
+        shell.hour = 21
+        shell.open(.food, meal: "breakfast")
+        #expect(shell.input?.meal.key == "breakfast")
+        shell.open(.food)
+        #expect(shell.input?.meal.key == "dinner")
+        shell.input?.choose(meal: "lunch")
+        #expect(shell.input?.meal.key == "lunch")
+        shell.input?.choose(meal: "nonsense")
+        #expect(shell.input?.meal.key == "lunch")
+    }
+
     // MARK: Reset
 
     @Test func aLostSessionKeepsTheQueueAndClearsTheScreens() async {

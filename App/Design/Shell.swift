@@ -648,10 +648,11 @@ final class Shell {
         }
     }
 
-    func open(_ kind: Kind) {
+    /// `meal` is the diary row the plus was on; without it the clock picks.
+    func open(_ kind: Kind, meal: String? = nil) {
         fan = false
         sheetKind = kind
-        input = SheetModel(kind: kind, mode: .empty, shell: self)
+        input = SheetModel(kind: kind, mode: .empty, shell: self, meal: meal)
         sheet = .empty
     }
 }

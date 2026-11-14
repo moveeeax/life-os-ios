@@ -141,7 +141,7 @@ struct MealSheet: View {
                     if let p = setup.problem { Text(p).font(Typo.meta).foregroundStyle(Palette.alert) }
                     InkButton(title: "Добавить") {
                         dismiss()
-                        shell.open(.food)
+                        shell.open(.food, meal: meal.id)
                     }
                 }
                 .padding(Space.edge)

@@ -51,18 +51,7 @@ struct FoodScreen: View {
 
         if let cue = shell.cue(for: .food) { AniCueLine(cue: cue) }
 
-        Card {
-            ForEach(Array(day.meals.enumerated()), id: \.element.id) { i, m in
-                Row(leading: m.time ?? "", title: m.title, subtitle: m.items, first: i == 0) {
-                    if let k = m.kcal {
-                        Text("\(Num.int(k)) ккал").font(Typo.small).foregroundStyle(Palette.ink2)
-                    }
-                    PlusButton { shell.open(.food) }
-                }
-                // A meal with entries opens them to change or take out.
-                .onTapGesture { if !m.names.isEmpty { meal = m } }
-            }
-        }
+        mealRows
 
         waterRow
 
@@ -350,8 +339,27 @@ struct FoodScreen: View {
         if day.kcalTarget != nil {
             Progress(value: 0, tint: Palette.food, height: 4)
         }
-        EmptyBlock(text: "Сегодня еще ничего не записано. Скажи, что было в тарелке, или выбери из частого.",
-                   action: FoodModel.meal(at: shell.hour).title) { shell.open(.food) }
+        Text("Сегодня еще ничего не записано. Нажми плюс у приема пищи и скажи, что было в тарелке.")
+            .font(Typo.callout).foregroundStyle(Palette.ink2)
+        mealRows
         waterRow
+    }
+
+    /// The four meals of the day, each with its own plus: a breakfast can
+    /// be written down in the evening.
+    private var mealRows: some View {
+        Card {
+            ForEach(Array(day.meals.enumerated()), id: \.element.id) { i, m in
+                Row(leading: m.time ?? "", title: m.title, subtitle: m.items, first: i == 0) {
+                    if let k = m.kcal {
+                        Text("\(Num.int(k)) ккал").font(Typo.small).foregroundStyle(Palette.ink2)
+                    }
+                    PlusButton { shell.open(.food, meal: m.id) }
+                        .accessibilityLabel("Записать: \(m.title)")
+                }
+                // A meal with entries opens them to change or take out.
+                .onTapGesture { if !m.names.isEmpty { meal = m } }
+            }
+        }
     }
 }

@@ -115,12 +115,18 @@ final class FoodPlanModel {
                 ?? ["date": date, "meals": meals.map(\.json)]
             let path = weekday == nil ? "food/plan" : "food/plan/template"
             let body = try JSONSerialization.data(withJSONObject: json)
-            _ = try await LifeOS.shared.call("PUT", path, body: body)
+            let answer = try await LifeOS.shared.call("PUT", path, body: body)
             link.touched("food/plan")
-            // Applied here rather than read again at once: life-os-cpp 1.62.0
-            // answers GET from the replica, which may not have the write yet.
-            let day = Self.afterSave(meals, weekday: weekday, date: date, rows: rows, source: source, week: week)
-            (rows, source, week) = (day.rows, day.source, day.week)
+            if weekday == nil {
+                // PUT food/plan answers with the day, read from the primary.
+                show(try Wire.decode(FoodPlanDay.self, from: answer))
+            } else {
+                // PUT food/plan/template answers with the template only, and
+                // a GET of the day right now may come from a replica without
+                // the write: the day that follows the template is laid here.
+                let day = Self.afterSave(meals, weekday: weekday, date: date, rows: rows, source: source, week: week)
+                (rows, source, week) = (day.rows, day.source, day.week)
+            }
             return true
         } catch {
             problem = Self.say(error)
@@ -134,14 +140,18 @@ final class FoodPlanModel {
         busy = true
         defer { busy = false }
         do {
-            _ = try await LifeOS.shared.call("DELETE", "food/plan", query: ["date": date])
+            let answer = try await LifeOS.shared.call("DELETE", "food/plan", query: ["date": date])
             link.touched("food/plan")
-            let t = template(Self.weekday(date))?.meals ?? []
-            rows = Self.ticked(t, from: rows)
-            source = t.isEmpty ? "none" : "template"
+            // DELETE food/plan answers with the day as it is now.
+            show(try Wire.decode(FoodPlanDay.self, from: answer))
         } catch {
             problem = Self.say(error)
         }
+    }
+
+    private func show(_ day: FoodPlanDay) {
+        rows = day.data.sorted { $0.time < $1.time }
+        source = day.source
     }
 
     // MARK: After a write

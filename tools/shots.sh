@@ -58,6 +58,7 @@ shots=(
   food-meal     "-tab food -meal 1"
   sheet-empty   "-tab today -sheet empty"
   sheet-parsed  "-tab today -sheet parsed"
+  sheet-food    "-tab food -sheet empty -kind food -hour 21"
   sheet-error   "-tab today -sheet error -kind set"
   sheet-saved   "-tab today -sheet saved"
   ani           "-tab today -ani 1"

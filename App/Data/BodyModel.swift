@@ -33,10 +33,10 @@ final class BodyModel {
         guard !demo else { stepsOwnGoal = steps; return nil }
         do {
             let body = try JSONSerialization.data(withJSONObject: ["steps": steps.map { $0 as Any } ?? NSNull()])
-            _ = try await LifeOS.shared.call("PUT", "fitness/goals", body: body)
-            // What was sent, not the echo: life-os-cpp 1.62.0 reads the echo
-            // from the replica, which may not have the write yet.
-            stepsOwnGoal = steps
+            let echo = try await LifeOS.shared.call("PUT", "fitness/goals", body: body)
+            // The echo is read from the primary (life-os-cpp 1.63.0).
+            let goals = try Wire.decode(FitnessGoals.self, from: echo)
+            stepsOwnGoal = goals.stepsSet ? goals.steps : nil
             link.touched("fitness/goals")
             return nil
         } catch LifeOS.Failure.transport {
