@@ -19,6 +19,7 @@ struct InputSheet: View {
     /// The food row whose grams are being changed.
     @State private var editing: Proposal.ID?
     @FocusState private var focus: Bool
+    @State private var scanning = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
@@ -44,6 +45,12 @@ struct InputSheet: View {
         .onChange(of: dictation.text) { _, heard in
             if !heard.isEmpty { model.text = heard }
         }
+        .sheet(isPresented: $scanning) {
+            ScannerSheet { code in
+                scanning = false
+                Task { await model.scan(code: code) }
+            }
+        }
     }
 
     private func submit() {
@@ -66,6 +73,17 @@ struct InputSheet: View {
                     model.text = r.text
                     if r.send && !r.text.isEmpty { submit() }
                 }
+            if model.kind == .food {
+                Button { focus = false; scanning = true } label: {
+                    Image(systemName: "barcode.viewfinder")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(Palette.ink)
+                        .frame(width: 44, height: 44)
+                        .background(Palette.paper, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Сканер штрихкода")
+            }
             Button { mic() } label: {
                 Image(systemName: dictation.listening ? "waveform" : "mic.fill")
                     .font(.system(size: 17, weight: .semibold))

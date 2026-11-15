@@ -143,9 +143,9 @@ final class FoodModel {
 
     /// One serving of a product (its first serving, else 100 g) to the meal
     /// the time of day asks for.
-    func add(_ item: FoodItem) {
+    func add(_ item: FoodItem, meal chosen: String? = nil) {
         let grams = item.servings.first?.grams ?? 100
-        let meal = Self.meal(at: Day.calendar.component(.hour, from: .now)).key
+        let meal = chosen ?? Self.meal(at: Day.calendar.component(.hour, from: .now)).key
         let effect = Effect.foodEntry(date: servedDate, meal: meal, name: item.name,
                                       kcal: item.kcal * grams / 100, proteinG: item.proteinG * grams / 100,
                                       fatG: item.fatG * grams / 100, carbsG: item.carbsG * grams / 100)
@@ -158,23 +158,36 @@ final class FoodModel {
     /// to the diary. Needs the network. Returns the problem to show, nil on
     /// success; the example day does nothing.
     func addScanned(code: String) async -> String? {
-        guard !demo else { return nil }
-        guard Self.validCode(code) else { return "Штрихкод — только цифры, до 20" }
+        if case .problem(let text) = await scan(code: code, meal: nil) { return text }
+        return nil
+    }
+
+    /// What a scan came to: the product put in the diary, or what to tell.
+    enum Scanned {
+        case added(String)
+        case problem(String)
+    }
+
+    /// The same, to a meal the caller chose (the add sheet's), and with the
+    /// product's name back.
+    func scan(code: String, meal: String?) async -> Scanned {
+        guard !demo else { return .added("Продукт") }
+        guard Self.validCode(code) else { return .problem("Штрихкод — только цифры, до 20") }
         do {
             let body = try JSONSerialization.data(withJSONObject: ["code": code])
             let data = try await LifeOS.shared.call("POST", "food/items/from-off", body: body)
             link.reached()
             let item = try Wire.decode(FoodItem.self, from: data)
-            guard phase == .shown else { return "Дневник еще загружается. Попробуй через секунду." }
-            add(item)
-            return nil
+            guard phase == .shown else { return .problem("Дневник еще загружается. Попробуй через секунду.") }
+            add(item, meal: meal)
+            return .added(item.name)
         } catch LifeOS.Failure.api(let status, let code, _) where status == 404 && code == "off_product" {
-            return "Штрихкод не найден в Open Food Facts"
+            return .problem("Штрихкод не найден в Open Food Facts")
         } catch LifeOS.Failure.transport {
             link.lost()
-            return "Нет сети. Попробуй, когда появится"
+            return .problem("Нет сети. Попробуй, когда появится")
         } catch {
-            return "Не получилось добавить продукт"
+            return .problem("Не получилось добавить продукт")
         }
     }
 

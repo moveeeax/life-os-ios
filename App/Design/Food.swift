@@ -77,6 +77,11 @@ struct FoodScreen: View {
             .padding(.horizontal, -Space.edge)
         }
 
+        scannerRow
+    }
+
+    /// The barcode scanner: on the diary and on an empty day alike.
+    @ViewBuilder private var scannerRow: some View {
         Button { scanning = true } label: {
             HStack(spacing: Space.m) {
                 Image(systemName: "barcode.viewfinder").font(.system(size: 22))
@@ -343,6 +348,7 @@ struct FoodScreen: View {
             .font(Typo.callout).foregroundStyle(Palette.ink2)
         mealRows
         waterRow
+        scannerRow
     }
 
     /// The four meals of the day, each with its own plus: a breakfast can

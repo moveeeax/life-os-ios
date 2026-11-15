@@ -215,6 +215,23 @@ final class SheetModel {
         }
     }
 
+    /// A scanned barcode: one serving of the product to the chosen meal.
+    func scan(code: String) async {
+        switch await shell.food.scan(code: code, meal: meal.key) {
+        case .added(let name):
+            problem = nil
+            rows = []
+            canUndo = false
+            undos = []
+            saved = ("Записано: \(name)", "В \(meal.title.lowercased()); граммы можно поправить в дневнике")
+            mode = .saved
+        case .problem(let text):
+            problem = (text, "Можно сказать словами или отсканировать еще раз")
+            suggest = []
+            mode = .error
+        }
+    }
+
     /// No network: the phrase waits in the outbox as a parse that applies its
     /// own rows (`apply: true`), when the server's parses can. False when they
     /// cannot, and the sheet says the network is needed.
