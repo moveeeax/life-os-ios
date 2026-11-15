@@ -122,16 +122,12 @@ final class FoodPlanModel {
                 // PUT food/plan answers with the day, read from the primary.
                 show(try Wire.decode(FoodPlanDay.self, from: answer))
             } else {
-                let laid = Self.afterSave(meals, weekday: weekday, date: date, rows: rows, source: source, week: week)
-                week = laid.week
-                if let day = Self.dayWritten(answer) {
-                    show(day)
-                } else {
-                    // A server before `day` in this answer (life-os-cpp PR
-                    // 279): a GET of the day right now may come from a
-                    // replica without the write, so the day is laid here.
-                    (rows, source) = (laid.rows, laid.source)
-                }
+                // PUT food/plan/template with `date` answers with the
+                // template and with that day, both as the primary has them
+                // (life-os-cpp 1.64.0).
+                let written = try Wire.decode(TemplateWritten.self, from: answer)
+                week = Self.week(week, with: written.data)
+                if let day = written.day { show(day) }
             }
             return true
         } catch {
@@ -155,52 +151,21 @@ final class FoodPlanModel {
         }
     }
 
-    /// PUT food/plan/template: `day` is the plan of the `date` sent along.
-    private struct TemplateWritten: WholeAnswer {
+    /// PUT food/plan/template: the weekday's template and, as `day`, the
+    /// plan of the `date` sent along.
+    struct TemplateWritten: WholeAnswer {
+        let data: FoodPlanTemplate
         let day: FoodPlanDay?
     }
 
-    /// The day in the answer to a template write; nil from a server that
-    /// answers with the template only.
-    nonisolated static func dayWritten(_ answer: Data) -> FoodPlanDay? {
-        (try? Wire.decode(TemplateWritten.self, from: answer))?.day
+    /// The week with one weekday's template replaced.
+    nonisolated static func week(_ week: [FoodPlanTemplate], with template: FoodPlanTemplate) -> [FoodPlanTemplate] {
+        (week.filter { $0.weekday != template.weekday } + [template]).sorted { $0.weekday < $1.weekday }
     }
 
     private func show(_ day: FoodPlanDay) {
         rows = day.data.sorted { $0.time < $1.time }
         source = day.source
-    }
-
-    // MARK: After a write
-
-    struct Written: Equatable {
-        var rows: [FoodPlanRow]
-        var source: String?
-        var week: [FoodPlanTemplate]
-    }
-
-    /// The plan as a save leaves it: the day's own rows, or the weekday's
-    /// template, which is the day's plan too unless the day has its own.
-    nonisolated static func afterSave(_ meals: [FoodPlanRow], weekday: Int?, date: String, rows: [FoodPlanRow],
-                                      source: String?, week: [FoodPlanTemplate]) -> Written {
-        let sorted = meals.sorted { $0.time < $1.time }
-        guard let weekday else { return Written(rows: ticked(sorted, from: rows), source: "day", week: week) }
-        var w = week.filter { $0.weekday != weekday }
-        w.append(FoodPlanTemplate(weekday: weekday, meals: sorted.map { var r = $0; r.eaten = nil; return r }))
-        w.sort { $0.weekday < $1.weekday }
-        let follows = weekday == Self.weekday(date) && source != "day"
-        return Written(rows: follows ? ticked(sorted, from: rows) : rows,
-                   source: follows ? (sorted.isEmpty ? "none" : "template") : source, week: w)
-    }
-
-    /// New rows ticked as the old ones of the same meal were: the diary
-    /// has not changed, only the plan.
-    nonisolated static func ticked(_ new: [FoodPlanRow], from old: [FoodPlanRow]) -> [FoodPlanRow] {
-        new.map { r in
-            var r = r
-            r.eaten = old.first { $0.meal == r.meal }?.eaten ?? r.eaten
-            return r
-        }
     }
 
     // MARK: Words

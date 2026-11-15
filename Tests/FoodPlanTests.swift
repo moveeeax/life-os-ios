@@ -51,44 +51,26 @@ struct PlanAfterWriteTests {
     let lunch = FoodPlanRow(time: "13:00", title: "Суп", kcal: 500, proteinG: 20, meal: "lunch", eaten: nil)
     let eggs = FoodPlanRow(time: "08:30", title: "Яйца", kcal: 300, proteinG: 25, meal: "breakfast", eaten: nil)
 
-    /// 2026-11-11 is a Wednesday (3). The day's own plan replaces its rows,
-    /// keeps the diary's ticks and leaves the templates alone.
-    @Test func ownDaySave() {
-        let d = FoodPlanModel.afterSave([lunch, eggs], weekday: nil, date: "2026-11-11", rows: [eatenBreakfast],
-                                        source: "template", week: [])
-        #expect(d.source == "day")
-        #expect(d.rows.map(\.title) == ["Яйца", "Суп"])
-        #expect(d.rows.first?.eaten == true)
-        #expect(d.week.isEmpty)
-    }
-
-    /// The day's weekday template: it is the day's plan too, unless the day has its own.
-    @Test func templateSave() {
-        let t = FoodPlanModel.afterSave([eggs], weekday: 3, date: "2026-11-11", rows: [], source: "none", week: [])
-        #expect(t.source == "template")
-        #expect(t.rows == [eggs])
-        #expect(t.week.map(\.weekday) == [3])
-
-        let own = FoodPlanModel.afterSave([eggs], weekday: 3, date: "2026-11-11", rows: [lunch], source: "day", week: [])
-        #expect(own.source == "day")
-        #expect(own.rows == [lunch])
-
-        let other = FoodPlanModel.afterSave([eggs], weekday: 5, date: "2026-11-11", rows: [lunch], source: "template",
-                                            week: [])
-        #expect(other.rows == [lunch])
-        #expect(other.source == "template")
-    }
-
-    @Test func aTemplateWriteAnswersWithTheDayOnANewerServer() {
-        let old = Data(#"{"data":{"weekday":3,"meals":[]}}"#.utf8)
-        #expect(FoodPlanModel.dayWritten(old) == nil)
-        let new = Data("""
-        {"data":{"weekday":3,"meals":[]},"day":{"date":"2026-11-11","source":"template","data":[
+    /// 2026-11-11 is a Wednesday (3).
+    @Test func aTemplateWriteAnswersWithTheTemplateAndTheDay() throws {
+        let answer = Data("""
+        {"data":{"weekday":3,"meals":[{"time":"08:30","title":"Oats","kcal":540,"protein_g":30,"meal":"breakfast"}]},
+        "day":{"date":"2026-11-11","source":"template","data":[
         {"time":"08:30","title":"Oats","kcal":540,"protein_g":30,"meal":"breakfast","eaten":true}]}}
         """.utf8)
-        let day = FoodPlanModel.dayWritten(new)
-        #expect(day?.source == "template")
-        #expect(day?.data.first?.eaten == true)
-        #expect(day?.data.first?.meal == "breakfast")
+        let written = try Wire.decode(FoodPlanModel.TemplateWritten.self, from: answer)
+        #expect(written.data.weekday == 3)
+        #expect(written.day?.source == "template")
+        #expect(written.day?.data.first?.eaten == true)
+        #expect(written.day?.data.first?.proteinG == 30)
+    }
+
+    @Test func aWrittenTemplateReplacesItsWeekdayInTheWeek() {
+        let old = [FoodPlanTemplate(weekday: 1, meals: [lunch]), FoodPlanTemplate(weekday: 5, meals: [lunch])]
+        let week = FoodPlanModel.week(old, with: FoodPlanTemplate(weekday: 3, meals: [eggs]))
+        #expect(week.map(\.weekday) == [1, 3, 5])
+        let again = FoodPlanModel.week(week, with: FoodPlanTemplate(weekday: 3, meals: []))
+        #expect(again.map(\.weekday) == [1, 3, 5])
+        #expect(again[1].meals.isEmpty)
     }
 }
