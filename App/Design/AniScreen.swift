@@ -21,6 +21,8 @@ struct AniScreen: View {
     @State private var hiddenTurn: String?
     /// Why the microphone did not start.
     @State private var micProblem: String?
+    /// The level's sheet (-levelsheet 1 opens it).
+    @State private var levelOpen = UserDefaults.standard.bool(forKey: "levelsheet")
     private let live = !UserDefaults.standard.bool(forKey: "still")
 
     private var chat: Chat { shell.chat }
@@ -35,14 +37,19 @@ struct AniScreen: View {
             }
 
             VStack(spacing: Space.m) {
-                HStack {
-                    HStack(spacing: 6) {
-                        Circle().fill(Palette.honey).frame(width: 8, height: 8)
-                        Text(Words.aniState(shell.today.day.sleepMinutes)).font(Typo.meta.weight(.semibold))
+                HStack(alignment: .top) {
+                    if let wire = shell.aniLevel.wire {
+                        AniLevelPill(wire: wire) { levelOpen = true }
+                    } else {
+                        // A server without GET ani/level: her state alone.
+                        HStack(spacing: 6) {
+                            Circle().fill(Palette.honey).frame(width: 8, height: 8)
+                            Text(Words.aniState(shell.today.day.sleepMinutes)).font(Typo.meta.weight(.semibold))
+                        }
+                        .foregroundStyle(Palette.ink)
+                        .padding(.horizontal, 12).frame(height: 34)
+                        .background(.regularMaterial, in: Capsule())
                     }
-                    .foregroundStyle(Palette.ink)
-                    .padding(.horizontal, 12).frame(height: 34)
-                    .background(.regularMaterial, in: Capsule())
                     Spacer()
                     Button { dismiss() } label: {
                         Image(systemName: "chevron.down").font(.system(size: 17, weight: .semibold))
@@ -71,6 +78,13 @@ struct AniScreen: View {
         }
         .gesture(DragGesture(minimumDistance: 40).onEnded { if $0.translation.height > 120 { dismiss() } })
         .task { if !shell.demo { await chat.start() } }
+        .task { await shell.aniLevel.reload() }
+        .sheet(isPresented: $levelOpen) {
+            AniLevelSheet()
+                .presentationDetents([.large])
+                .presentationCornerRadius(Radius.sheet)
+                .presentationDragIndicator(.visible)
+        }
         .onAppear { chat.inFront = true }
         .onDisappear {
             dictation.stop()

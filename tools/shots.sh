@@ -62,6 +62,7 @@ shots=(
   sheet-error   "-tab today -sheet error -kind set"
   sheet-saved   "-tab today -sheet saved"
   ani           "-tab today -ani 1"
+  ani-level     "-tab today -ani 1 -levelsheet 1"
   signin        "-signedout 1"
   signin-failed "-signedout 1 -loginfailed 1"
 )

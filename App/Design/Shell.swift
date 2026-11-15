@@ -168,6 +168,7 @@ final class Shell {
     private(set) var projects: ProjectsModel
     private(set) var github: GithubModel
     private(set) var focus: FocusModel
+    private(set) var aniLevel: AniLevelModel
     private(set) var library: ExerciseLibrary
     private(set) var foodSetup: FoodSetup
     private(set) var moneySetup: MoneySetup
@@ -213,6 +214,7 @@ final class Shell {
         projects = ProjectsModel(demo: demo)
         github = GithubModel(demo: demo)
         focus = FocusModel(demo: demo)
+        aniLevel = AniLevelModel(demo: demo)
         library = ExerciseLibrary(demo: demo)
         foodSetup = FoodSetup(demo: demo)
         moneySetup = MoneySetup(demo: demo)
@@ -479,6 +481,7 @@ final class Shell {
         projects = ProjectsModel(demo: false)
         github = GithubModel(demo: false)
         focus = FocusModel(demo: false)
+        aniLevel = AniLevelModel(demo: false)
         library = ExerciseLibrary(demo: false)
         foodSetup = FoodSetup(demo: false)
         moneySetup = MoneySetup(demo: false)
